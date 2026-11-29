@@ -27,7 +27,7 @@
 ### Right-Click Menu
 - **The menu stays on screen.** Right-clicking near the right edge now opens it to the left of the click instead of running off the screen, and near the bottom it opens upwards. It is placed correctly on the first frame, so it never flashes off-screen and jumps back.
 - **Its corners are rounded** to match the highlight that follows the mouse over each option.
-- **The Reset icon points the right way.** It now has a solid refresh arrowhead at the open end of the circle, pointing the way it turns, instead of a lopsided tick.
+- **The Reset icon points the right way.** Its arrowhead now sits at the open end of the ring and points out of the gap, so it reads as a proper refresh arrow rather than a tick crossing the stroke.
 
 ### Settings Search
 - **Typing stays in the search box.** It used to lose the caret after the first letter, and again when the last letter was deleted, so every word had to be started with a new click. The cursor now stays put until you click somewhere else.

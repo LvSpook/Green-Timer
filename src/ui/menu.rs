@@ -198,24 +198,24 @@ fn build_rows(cfg: &ContextMenuConfig, config: &Config) -> Vec<MenuRow> {
 /// Geometry for the retry arrow's head.
 ///
 /// Kept separate from the painting so the shape can be tested. Given the arc's
-/// centre, radius and the angle where the arc ends, it returns three points for
-/// a filled triangle: the tip sits ahead of the arc's end along the direction of
-/// travel, and the two base corners straddle the arc's end radially. That is the
-/// shape a refresh arrow has — a solid head growing out of the stroke rather
-/// than a pair of ticks crossing it.
-fn reset_head(c: Pos2, r: f32, end_angle: f32) -> [Pos2; 3] {
-    const LENGTH: f32 = 2.8;
-    const HALF_WIDTH: f32 = 1.75;
+/// centre, radius, the angle where the head sits and which way the arc travels,
+/// it returns three points for a filled triangle: the tip sits beyond the arc's
+/// opening in `direction`, and the two base corners straddle the arc radially.
+/// That is the shape a refresh arrow has — a solid head growing out of the
+/// stroke rather than a pair of ticks crossing it.
+fn reset_head(c: Pos2, r: f32, angle: f32, direction: f32) -> [Pos2; 3] {
+    const LENGTH: f32 = 3.4;
+    const HALF_WIDTH: f32 = 2.1;
 
-    let end = c + Vec2::new(end_angle.cos() * r, end_angle.sin() * r);
-    let along = Vec2::new(-end_angle.sin(), end_angle.cos());
-    let outward = Vec2::new(end_angle.cos(), end_angle.sin());
+    let base = c + Vec2::new(angle.cos() * r, angle.sin() * r);
+    let along = Vec2::new(-angle.sin(), angle.cos()) * direction;
+    let outward = Vec2::new(angle.cos(), angle.sin());
 
-    [end + along * LENGTH, end + outward * HALF_WIDTH, end - outward * HALF_WIDTH]
+    [base + along * LENGTH, base + outward * HALF_WIDTH, base - outward * HALF_WIDTH]
 }
 
-/// How far short of the arc's end the stroke stops, so the head's base sits on
-/// the stroke instead of the stroke poking through the triangle.
+/// How far short of the head the stroke stops, so the head's base sits on the
+/// stroke instead of the stroke poking through the triangle.
 const RESET_HEAD_GAP: f32 = 0.1;
 
 /// Draw a crisp 12x12 vector icon centred at `c` (never relies on font glyphs).
@@ -236,19 +236,19 @@ fn draw_icon(painter: &egui::Painter, c: Pos2, icon: MenuIcon, color: Color32) {
             let sweep = 4.9_f32;
             let steps = 12;
 
-            // The stroke stops just short of the head so it does not poke out
+            // The stroke starts just past the head so it does not poke out
             // through the triangle's base.
-            let stroke_end = start + sweep - RESET_HEAD_GAP / r;
+            let stroke_start = start + RESET_HEAD_GAP / r;
             let mut pts = Vec::with_capacity(steps + 1);
             for i in 0..=steps {
-                let a = start + (i as f32 / steps as f32) * (stroke_end - start);
+                let a = stroke_start + (i as f32 / steps as f32) * (start + sweep - stroke_start);
                 pts.push(c + Vec2::new(a.cos() * r, a.sin() * r));
             }
             painter.add(egui::Shape::line(pts, stroke));
 
-            // A solid triangular head at the arc's end, pointing the way the
-            // circle is travelling: the familiar refresh arrow.
-            let head = reset_head(c, r, start + sweep);
+            // A solid triangular head at the arc's opening, pointing away from
+            // the circle: the familiar refresh arrow.
+            let head = reset_head(c, r, start, -1.0);
             painter.add(egui::Shape::convex_polygon(
                 head.to_vec(),
                 color,
@@ -825,32 +825,37 @@ mod tests {
     fn the_retry_arrowhead_is_a_solid_triangle_pointing_along_the_arc() {
         let centre = Pos2::new(10.0, 10.0);
         let r = 4.5_f32;
-        let end = -0.4 + 4.9;
-        let [tip, left, right] = reset_head(centre, r, end);
+        let angle = -0.4_f32;
+        let [tip, left, right] = reset_head(centre, r, angle, -1.0);
 
-        // Both base corners straddle the arc's end point, so the head's base
-        // meets the stroke squarely instead of floating off it.
-        let end_point = centre + Vec2::new(end.cos() * r, end.sin() * r);
+        // Both base corners straddle the arc's opening, so the head's base meets
+        // the stroke squarely instead of floating off it.
+        let base = centre + Vec2::new(angle.cos() * r, angle.sin() * r);
         assert!(
-            ((left - end_point).length() - (right - end_point).length()).abs() < 1e-3,
-            "the base corners are at different distances from the arc's end"
+            ((left - base).length() - (right - base).length()).abs() < 1e-3,
+            "the base corners are at different distances from the arc"
         );
 
         // The base is centred on the stroke: the corners sit either side of the
-        // end point, mirroring each other, rather than both on one side.
+        // opening, mirroring each other, rather than both on one side.
         let width = (left - right).length();
         assert!(
-            ((left - end_point).length() - width / 2.0).abs() < 1e-3,
+            ((left - base).length() - width / 2.0).abs() < 1e-3,
             "the base is not centred on the stroke"
         );
 
-        // The tip is beyond the arc's end, in the direction the arc travels.
-        let along = Vec2::new(-end.sin(), end.cos());
-        let reach = tip - end_point;
-        assert!(reach.dot(along) > 0.0, "the tip points the wrong way");
+        // The tip leaves the arc along its tangent, pointing out of the gap and
+        // away from the arc's body, at the very angle the stroke leaves off.
+        let outward = Vec2::new(angle.cos(), angle.sin());
+        let tangent = Vec2::new(angle.sin(), -angle.cos());
+        let reach = (tip - base).normalized();
         assert!(
-            reach.normalized().dot(along.normalized()) > 0.999,
-            "the tip does not follow the arc's direction of travel"
+            reach.dot(tangent) > 0.999,
+            "the tip does not continue the arc's tangent out of the gap"
+        );
+        assert!(
+            reach.dot(outward).abs() < 1e-3,
+            "the tip leans off the tangent instead of running along it"
         );
     }
 
