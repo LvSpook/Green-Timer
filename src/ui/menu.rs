@@ -12,6 +12,14 @@ use egui::{Color32, Pos2, Rect, Rounding, Stroke, Vec2};
 use std::cell::RefCell;
 use std::time::Instant;
 
+/// Title of the menu's native window, used when asking the compositor to let
+/// the desktop show through its rounded corners.
+const MENU_WINDOW_TITLE: &str = "Green Timer Menu";
+/// Padding between the rows and the menu's border.
+const MENU_MARGIN: f32 = 6.0;
+/// Corner rounding, matched to the hover highlight drawn on each row.
+const MENU_ROUNDING: f32 = 6.0;
+
 /// What the user selected from the right-click menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuAction {
@@ -208,10 +216,11 @@ fn draw_icon(painter: &egui::Painter, c: Pos2, icon: MenuIcon, color: Color32) {
                 pts.push(c + Vec2::new(a.cos() * r, a.sin() * r));
             }
             painter.add(egui::Shape::line(pts, stroke));
-            // Arrowhead at the start of the arc.
+            // Arrowhead at the start of the arc, pointing back along the way
+            // the arrow travels so it reads as a circular "start over" arrow.
             let tip = c + Vec2::new((-0.4_f32).cos() * r, (-0.4_f32).sin() * r);
-            painter.line_segment([tip, tip + Vec2::new(-3.0, -0.5)], stroke);
-            painter.line_segment([tip, tip + Vec2::new(0.5, -3.0)], stroke);
+            painter.line_segment([tip, tip + Vec2::new(3.0, 0.5)], stroke);
+            painter.line_segment([tip, tip + Vec2::new(-0.5, 3.0)], stroke);
         }
         MenuIcon::Lap => {
             painter.line_segment(
@@ -309,6 +318,9 @@ struct State {
     palette: UiPalette,
     seen_focus: bool,
     opened_at: Option<Instant>,
+    /// Whether the window has been handed to the compositor so its rounded
+    /// corners show the desktop instead of square window corners.
+    made_transparent: bool,
 }
 
 impl Default for State {
@@ -325,6 +337,7 @@ impl Default for State {
             palette: ui_palette(crate::config::Theme::Default),
             seen_focus: false,
             opened_at: None,
+            made_transparent: false,
         }
     }
 }
@@ -355,6 +368,7 @@ pub fn open(position: Pos2, config: &Config, pixels_per_point: f32) {
         state.applied_size = None;
         state.seen_focus = false;
         state.opened_at = Some(Instant::now());
+        state.made_transparent = false;
     });
 }
 
@@ -391,7 +405,7 @@ pub fn show(ctx: &egui::Context, config: &Config) {
     ctx.show_viewport_deferred(
         viewport_id(generation),
         egui::ViewportBuilder::default()
-            .with_title("Green Timer Menu")
+            .with_title(MENU_WINDOW_TITLE)
             .with_decorations(false)
             .with_transparent(false)
             .with_resizable(false)
@@ -492,6 +506,23 @@ fn draw(ctx: &egui::Context) {
         let s = state.borrow();
         (s.rows.clone(), s.palette)
     });
+
+    // The window itself is square, which would show as little corner squares
+    // around the rounded frame. Asking the compositor to let the desktop
+    // through makes the corner region invisible instead.
+    let transparent = STATE.with(|state| state.borrow().made_transparent);
+    if !transparent {
+        let ok = crate::platform::set_window_transparent(MENU_WINDOW_TITLE);
+        STATE.with(|state| state.borrow_mut().made_transparent = ok);
+        if ok {
+            // A newly transparent surface needs one more frame to settle.
+            ctx.request_repaint();
+        } else {
+            // The window may not exist yet on the first frame.
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
+    }
+
     let danger_color = Color32::from_rgb(235, 92, 92);
     let font = egui::FontId::proportional(13.5);
     let row_width = 200.0;
@@ -504,7 +535,11 @@ fn draw(ctx: &egui::Context) {
         .show(ctx, |ui| {
             egui::Frame::none()
                 .fill(palette.window_bg)
-                .inner_margin(egui::Margin::symmetric(6.0, 6.0))
+                .inner_margin(egui::Margin::symmetric(
+                    MENU_MARGIN,
+                    MENU_MARGIN,
+                ))
+                .rounding(Rounding::same(MENU_ROUNDING))
                 .stroke(Stroke::new(1.5_f32, palette.border))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;

@@ -26,6 +26,13 @@
 
 ### Right-Click Menu
 - **The menu stays on screen.** Right-clicking near the right edge now opens it to the left of the click instead of running off the screen, and near the bottom it opens upwards. It is placed correctly on the first frame, so it never flashes off-screen and jumps back.
+- **Its corners are rounded** to match the highlight that follows the mouse over each option.
+- **The Reset icon points the right way.** Its arrowhead was facing into the circle; it now sits on the outside, as a retry arrow should.
+
+### Settings Search
+- **Typing stays in the search box.** It used to lose the caret after the first letter, and again when the last letter was deleted, so every word had to be started with a new click. The cursor now stays put until you click somewhere else.
+- **Results can be edited on the spot.** Each match shows the real control for that setting, so a value can be changed without leaving the search.
+- **Each result has a jump arrow.** It opens the setting's own tab and briefly pulses an outline around the exact row, so it is obvious which one it landed on.
 
 ### Notes
 - **One note, saved between launches.** Left-click the timer to open a note window underneath it, type, and the text is kept automatically.
