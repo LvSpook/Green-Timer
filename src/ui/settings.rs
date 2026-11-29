@@ -142,6 +142,7 @@ enum Hit {
     BorderStyle,
     WindowBlur,
     Padding,
+    AutoFitText,
     ArcThickness,
     Opacity,
     BackgroundOpacity,
@@ -656,6 +657,11 @@ impl SettingsState {
             Hit::Padding => {
                 changed = ui
                     .add(egui::Slider::new(&mut self.draft.padding, 0..=100).suffix(" px"))
+                    .changed()
+            }
+            Hit::AutoFitText => {
+                changed = ui
+                    .checkbox(&mut self.draft.auto_fit_text, "Fit to digits")
                     .changed()
             }
             Hit::ArcThickness => {
@@ -1268,6 +1274,17 @@ impl SettingsState {
                      when a leading zero appears or disappears.",
                 );
                 ui.add(egui::Slider::new(&mut self.draft.padding, 0..=100).suffix(" px"));
+                ui.end_row();
+
+                self.tip_field(
+                    ui,
+                    "auto-fit",
+                    "Fit the panel to the digits",
+                    "Grow and shrink the background as the number of digits changes. \
+                     It never gets narrower than two digits, so a bare 0 keeps a sensible shape. \
+                     Turn this off to keep whatever size you set with the grips or the size fields.",
+                );
+                ui.checkbox(&mut self.draft.auto_fit_text, "Fit to digits");
                 ui.end_row();
 
                 // The arc has no other use for this value, so it is hidden while
@@ -2824,6 +2841,7 @@ const SEARCH_ENTRIES: &[(&str, &str, Tab, Option<Hit>, &str)] = &[
     ("Border style & border thickness", "Appearance", Tab::Appearance, Some(Hit::BorderStyle), "border"),
     ("Native blur / acrylic", "Appearance", Tab::Appearance, Some(Hit::WindowBlur), "blur"),
     ("Edge distance (padding)", "Appearance", Tab::Appearance, Some(Hit::Padding), "padding"),
+    ("Fit the panel to the digits (auto-size)", "Appearance", Tab::Appearance, Some(Hit::AutoFitText), "auto-fit"),
     ("Arc thickness", "Appearance", Tab::Appearance, Some(Hit::ArcThickness), "arc"),
     ("Window opacity", "Appearance", Tab::Appearance, Some(Hit::Opacity), "opacity"),
     ("Background opacity", "Appearance", Tab::Appearance, Some(Hit::BackgroundOpacity), "bg-opacity"),

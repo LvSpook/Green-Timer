@@ -17,12 +17,13 @@
 - **The distance is adjustable** on the Appearance tab as "Edge distance", and it applies equally to the left/right and top/bottom edges. The outline and shadow get their own extra room, so the visible gap stays exactly what you set.
 - **The background has its own opacity.** A new "Background opacity" slider on the Appearance tab fades just the panel behind the numbers, separately from the existing "Window opacity" which fades everything including the digits and border. It starts at the look the app has always had, and **Reset** puts it back there. The two work together: window opacity fades the whole overlay, then background opacity fades what remains.
 - **No more stray latch on the corner.** The bottom-right corner used to show a permanent diagonal hatch to advertise that it could be dragged, which made it look like a deliberate decoration and could be mistaken for a glitch. All four corners now look identical at rest: a faint outline appears only while the pointer is over one or a resize is in progress, and dragging still works from any of them.
+- **The panel follows the digits both ways.** When the number got shorter the background used to stay at whatever width it had grown to, because the old auto-fit could only grow. It now narrows as well, down to a two-digit width so a lone `0` never collapses to a sliver, and it can be switched off with the new **Fit to digits** checkbox on the Appearance tab if you would rather keep the size you set yourself.
 
 ### Quick Adjust
 - **Adding time can exceed the starting countdown.** `+1m` (and `+10s`) now push the countdown past the value it was originally set to instead of stopping there. The timer keeps running from the new value.
 - **Subtracting stops at zero.** It no longer silently clamps; countdown modes rest at zero, count-up never goes below zero, and Pomodoro/Interval stay inside the current phase so a phase cannot be left overdue.
 - **Adjusting works while paused too,** so a timer can be set up before it starts.
-- **The window no longer shrinks when you use them.** The automatic text hug could collapse the box to its 80 px minimum whenever the display was short, such as a paused timer at `0`, and that tiny size was then saved as your own. Hugging now grows with longer text but never shrinks below the size you chose.
+- **The window no longer shrinks when you use them.** The automatic text hug could collapse the box to its 80 px minimum whenever the display was short, such as a paused timer at `0`, and that tiny size was then saved as your own. Hugging is now floored at a two-digit width, so a bare `0` keeps a sensible shape.
 - **Quick adjust from Settings no longer resizes the Settings window.** Window geometry changes are now pinned to the timer, so the dialog and the overlay can no longer steal each other's size.
 
 ### Right-Click Menu
