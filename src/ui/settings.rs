@@ -81,6 +81,9 @@ pub struct SettingsState {
     note_draft: String,
     /// Brief feedback under the note editor.
     note_status: Option<String>,
+    /// Where the dialog should appear, decided once per open so it lands in the
+    /// same place every time and can never be lost off the edge of the screen.
+    window_pos: Option<egui::Pos2>,
 }
 
 /// A setting the search result pointed at, with the moment it was requested.
@@ -91,6 +94,23 @@ struct Pulse {
 
 /// How long the "where is it" flash lasts.
 const PULSE_SECONDS: f32 = 1.6;
+
+/// Opening size of the settings dialog, in logical points.
+const SETTINGS_SIZE: [f32; 2] = [640.0, 720.0];
+
+/// Where the settings dialog opens: centred in the work area, and never
+/// allowed to hang off an edge. Windows would otherwise cascade it wherever it
+/// last put a window, which on this machine meant the title bar could end up
+/// above the top of the screen.
+fn settings_position(pixels_per_point: f32) -> egui::Pos2 {
+    let (left, top, width, height) = crate::platform::primary_work_area(pixels_per_point.max(0.5));
+    let margin = 12.0_f32;
+    let x = left + ((width - SETTINGS_SIZE[0]) * 0.5).max(margin);
+    let y = top + ((height - SETTINGS_SIZE[1]) * 0.5).max(margin);
+    let max_x = left + (width - SETTINGS_SIZE[0]).max(margin);
+    let max_y = top + (height - SETTINGS_SIZE[1]).max(margin);
+    egui::pos2(x.min(max_x), y.min(max_y)).round()
+}
 
 /// One setting that can be edited straight from the search results.
 #[derive(Clone, Copy)]
@@ -201,6 +221,7 @@ impl Default for SettingsState {
             theme_builder: crate::config::CustomTheme::default(),
             note_draft: String::new(),
             note_status: None,
+            window_pos: None,
         }
     }
 }
@@ -250,6 +271,7 @@ impl SettingsState {
         self.pending_snap = None;
         self.install_requested = None;
         self.initialised = true;
+        self.window_pos = None;
     }
 
     pub fn show(&mut self, ctx: &egui::Context, app: &mut TimerApp) {
@@ -277,6 +299,10 @@ impl SettingsState {
 
         let mut outcome = Outcome::None;
 
+        let position = *self
+            .window_pos
+            .get_or_insert_with(|| settings_position(ctx.pixels_per_point()));
+
         // The settings dialog lives in its own native window. Drawing it into
         // the overlay's viewport would clip it to the timer's small rectangle.
         ctx.show_viewport_immediate(
@@ -286,8 +312,9 @@ impl SettingsState {
                 .with_icon(std::sync::Arc::new(crate::render::themed_window_icon(
                     &self.draft,
                 )))
-                .with_inner_size([640.0, 720.0])
+                .with_inner_size(SETTINGS_SIZE)
                 .with_min_inner_size([520.0, 420.0])
+                .with_position(position)
                 .with_resizable(true)
                 .with_transparent(false)
                 .with_always_on_top(),
@@ -316,7 +343,11 @@ impl SettingsState {
                                     outcome = Outcome::RestoreDefaults;
                                     self.confirm_defaults = false;
                                 }
-                                if ui.button("Cancel").clicked() {
+                                // Not "Cancel": this sits directly above the
+                                // footer's own Cancel, and two identical
+                                // buttons one row apart are impossible to tell
+                                // apart at a glance.
+                                if ui.button("Keep current").clicked() {
                                     self.confirm_defaults = false;
                                 }
                             });
