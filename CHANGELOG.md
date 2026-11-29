@@ -34,6 +34,10 @@
 - **Results can be edited on the spot.** Each match shows the real control for that setting, so a value can be changed without leaving the search.
 - **Each result has a jump arrow.** It opens the setting's own tab and briefly pulses an outline around the exact row, so it is obvious which one it landed on.
 
+### Settings
+- **The dialog opens in the middle of the screen,** the same place every time. Windows used to cascade it wherever it liked, which could leave it flush against a corner or with its title bar off the top of the screen on a small display.
+- **"Keep current" instead of a second Cancel.** The button that dismisses the Restore Defaults prompt sat directly above the footer's own Cancel and said the same word, so it was unclear which one closed what.
+
 ### Notes
 - **One note, saved between launches.** Left-click the timer to open a note window underneath it, type, and the text is kept automatically.
 - **It closes when you click the timer again**, and not before. Clicking another window, the desktop, or anywhere else leaves the note where it is, so it can sit beside your work.

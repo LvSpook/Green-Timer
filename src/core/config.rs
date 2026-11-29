@@ -748,8 +748,10 @@ mod tests {
 
     #[test]
     fn the_note_survives_a_save_and_reload() {
-        let mut cfg = Config::default();
-        cfg.note = "Buy milk\nCall back \u{2014} 09:30".to_string();
+        let cfg = Config {
+            note: "Buy milk\nCall back \u{2014} 09:30".to_string(),
+            ..Default::default()
+        };
         let json = serde_json::to_string(&cfg).unwrap();
         let back: Config = serde_json::from_str(&json).unwrap();
         assert_eq!(back.note, cfg.note, "newlines and accents are preserved");
@@ -766,17 +768,21 @@ mod tests {
 
     #[test]
     fn truncation_counts_characters_not_bytes() {
-        let mut cfg = Config::default();
-        // Three bytes each, so a byte-based cut would split one in half.
-        cfg.note = "\u{2713}".repeat(NOTE_MAX_CHARS + 3);
+        let cfg = Config {
+            // Three bytes each, so a byte-based cut would split one in half.
+            note: "\u{2713}".repeat(NOTE_MAX_CHARS + 3),
+            ..Default::default()
+        };
         let cfg = cfg.validated();
         assert_eq!(cfg.note.chars().count(), NOTE_MAX_CHARS);
     }
 
     #[test]
     fn the_note_is_not_shared_between_profiles() {
-        let mut cfg = Config::default();
-        cfg.note = "profile-specific".to_string();
+        let mut cfg = Config {
+            note: "profile-specific".to_string(),
+            ..Default::default()
+        };
         cfg.profiles.push(SavedProfile {
             name: "Work".to_string(),
             settings: serde_json::to_value(Config::default()).unwrap(),

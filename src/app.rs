@@ -1425,22 +1425,24 @@ mod tests {
         let child = egui::ViewportId::from_hash_of("settings");
         let ctx = egui::Context::default();
 
-        let mut root_input = egui::RawInput::default();
-        root_input.screen_rect = Some(egui::Rect::from_min_size(
-            egui::Pos2::new(1200.0, 300.0),
-            egui::vec2(125.0, 53.0),
-        ));
+        let root_input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::new(1200.0, 300.0),
+                egui::vec2(125.0, 53.0),
+            )),
+            ..Default::default()
+        };
         let _ = ctx.run(root_input, |_| {});
 
         let mut child_input = egui::RawInput {
             viewport_id: child,
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::new(200.0, 100.0),
+                egui::vec2(560.0, 720.0),
+            )),
             ..Default::default()
         };
         child_input.viewports.insert(child, egui::ViewportInfo::default());
-        child_input.screen_rect = Some(egui::Rect::from_min_size(
-            egui::Pos2::new(200.0, 100.0),
-            egui::vec2(560.0, 720.0),
-        ));
 
         let mut current = egui::Rect::NOTHING;
         let mut root_seen = egui::Rect::NOTHING;
