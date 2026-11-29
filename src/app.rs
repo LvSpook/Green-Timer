@@ -61,10 +61,6 @@ pub struct TimerApp {
     /// Whether the first tick has produced text. Before that the geometry is
     /// whatever the config says, and measuring empty text would collapse it.
     measured_once: bool,
-    /// The size the user last chose, directly or through Settings. The automatic
-    /// text hug may shrink back toward this but never below it, so a short time
-    /// such as `0` cannot collapse the window.
-    hug_floor: egui::Vec2,
     /// When the last show/hide request was sent, so the OS-visibility poll does
     /// not read the old state before egui applies the change.
     visibility_requested: Option<Instant>,
@@ -128,7 +124,6 @@ impl TimerApp {
         TimerApp {
             show_window: !config.start_minimized || !tray.is_available(),
             font_size: config.font_size as f32,
-            hug_floor: egui::vec2(config.width as f32, config.height as f32),
             config,
             engine,
             snapshot,
@@ -297,25 +292,32 @@ impl TimerApp {
     /// Size the window to the current text, shrinking or growing as needed.
     ///
     /// Used when the user asked for a new size, with a grip or through a
-    /// setting, so it also records that size as the new floor.
+    /// setting. With automatic fitting on, the two-digit floor still applies;
+    /// with it off, the measurement alone decides.
     pub fn resize_for_text(&mut self) {
-        self.fit_text_box(false);
-        self.hug_floor = egui::vec2(self.config.width as f32, self.config.height as f32);
+        let mode = if self.config.auto_fit_text {
+            Fit::Auto
+        } else {
+            Fit::Exact
+        };
+        self.fit_text_box(mode);
     }
 
-    /// Hug the text while the timer runs, shrinking back toward the size the
-    /// user chose but never below it.
+    /// Hug the text while the timer runs, so the panel tracks the number of
+    /// digits on screen.
     ///
-    /// Shrinking without a floor is what made the window collapse: a timer
-    /// showing `0` (paused, just reset, or merely launched) measures as a single
-    /// character, so the box fell to its 80 px minimum and that tiny size was
-    /// then saved over the user's own. The floor keeps the box at least as large
-    /// as the size that was actually picked.
+    /// No size is remembered between ticks: the box is always the measured
+    /// text, floored at a two-digit width so a lone `0` does not collapse the
+    /// overlay into a sliver. That way a countdown that loses a leading digit
+    /// narrows immediately instead of staying wide forever.
     fn hug_text(&mut self) {
-        self.fit_text_box(true);
+        self.fit_text_box(Fit::Auto);
     }
 
-    fn fit_text_box(&mut self, respect_floor: bool) {
+    fn fit_text_box(&mut self, mode: Fit) {
+        if mode == Fit::Auto && !self.config.auto_fit_text {
+            return;
+        }
         let Some(ctx) = CURRENT_CTX.with(|cell| cell.borrow().clone()) else {
             return;
         };
@@ -340,12 +342,11 @@ impl TimerApp {
             return;
         }
         self.measured_once = true;
-        let floor = respect_floor.then_some(self.hug_floor);
-        let (width, height) = sized_box(
-            measured,
-            floor,
-            self.config.rotation.is_vertical(),
-        );
+        let floor = match mode {
+            Fit::Auto => Some(self.two_digit_floor(&ctx, &family)),
+            Fit::Exact => None,
+        };
+        let (width, height) = sized_box(measured, floor, self.config.rotation.is_vertical());
         if (width - self.config.width as f32).abs() > 1.0
             || (height - self.config.height as f32).abs() > 1.0
         {
@@ -353,6 +354,25 @@ impl TimerApp {
             self.config.height = height.round() as u32;
             self.resize_window(&ctx, egui::vec2(width, height), true);
         }
+    }
+
+    /// The narrowest box the automatic fit may produce: room for two digits, so
+    /// `0` and `0:00`-style times keep a sensible shape while a countdown that
+    /// sheds digits still gets narrower.
+    fn two_digit_floor(&self, ctx: &egui::Context, family: &egui::FontFamily) -> egui::Vec2 {
+        let two = render::text_box_metrics(
+            ctx,
+            family,
+            "00",
+            self.font_size,
+            self.edge_gap(),
+            false,
+        );
+        let (mut width, mut height) = (two.x, 0.0_f32);
+        if self.config.rotation.is_vertical() {
+            std::mem::swap(&mut width, &mut height);
+        }
+        egui::vec2(width, height)
     }
 
     /// Distance from the digit ink to the panel edge: the padding setting plus
@@ -425,9 +445,6 @@ impl TimerApp {
         let height = height.max(40.0);
         self.config.width = width.round() as u32;
         self.config.height = height.round() as u32;
-        // The grip is the user choosing a size, so the text hug must not shrink
-        // below it later.
-        self.hug_floor = egui::vec2(width, height);
         self.resize_window(&ctx, egui::vec2(width, height), false);
     }
 
@@ -484,7 +501,7 @@ impl TimerApp {
         {
             // Like the original, the window hugs the text as its length changes.
             // Other styles own their own geometry, so they are left alone. The
-            // hug grows for longer text but never shrinks below the chosen size.
+            // hug grows and shrinks with the digits, floored at two digits wide.
             self.hug_text();
         }
     }
@@ -1247,10 +1264,20 @@ fn load_icon(config: &Config) -> egui::IconData {
     crate::render::themed_window_icon(config)
 }
 
+/// How strictly the panel size follows the measured text.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fit {
+    /// Follow the digits as they change, but never narrower than two of them.
+    Auto,
+    /// Use the measurement alone, for a size the user asked for explicitly.
+    Exact,
+}
+
 /// The window size for measured `text` ink.
 ///
-/// `floor` is the size the user last chose, when the caller wants the automatic
-/// hug kept at or above it. The result is never below the usable minimum.
+/// `floor` is the smallest box the automatic fit is allowed to produce, so a
+/// timer running down from `10:00` narrows a digit at a time instead of
+/// collapsing to a sliver. The result is never below the usable minimum.
 fn sized_box(measured: egui::Vec2, floor: Option<egui::Vec2>, vertical: bool) -> (f32, f32) {
     let (mut width, mut height) = (measured.x, measured.y);
     if vertical {
@@ -1300,20 +1327,29 @@ mod tests {
     }
 
     #[test]
-    fn automatic_hug_never_shrinks_below_the_chosen_size() {
-        // The user's own window is 125x53. A paused or zeroed timer measures as
-        // one character (about 27x50 plus the gap). Hugging that used to drop
-        // the box to the 80 px minimum and save it, which is the "tiny window".
-        let chosen = egui::vec2(125.0, 53.0);
-        let one_char = egui::vec2(27.0, 50.0);
-        assert_eq!(sized_box(one_char, Some(chosen), false), (125.0, 53.0));
+    fn automatic_hug_narrows_but_stops_at_two_digits() {
+        // Hugging is allowed to shrink now, so a countdown that sheds a digit
+        // gets narrower. A lone `0` still keeps a two-digit box so the overlay
+        // never collapses into a sliver.
+        let two_digits = egui::vec2(120.0, 0.0);
+        let one_char = egui::vec2(64.0, 50.0);
+        assert_eq!(sized_box(one_char, Some(two_digits), false), (120.0, 50.0));
     }
 
     #[test]
-    fn automatic_hug_still_grows_for_longer_text() {
-        let chosen = egui::vec2(125.0, 53.0);
+    fn automatic_hug_grows_for_longer_text() {
+        let two_digits = egui::vec2(120.0, 0.0);
         let longer = egui::vec2(240.0, 53.0);
-        assert_eq!(sized_box(longer, Some(chosen), false), (240.0, 53.0));
+        assert_eq!(sized_box(longer, Some(two_digits), false), (240.0, 53.0));
+    }
+
+    #[test]
+    fn a_measurement_wider_than_the_floor_is_left_alone() {
+        // Ten minutes (`10:00`) must win over the two-digit floor, otherwise a
+        // digit would be clipped as the timer counts down through it.
+        let two_digits = egui::vec2(120.0, 0.0);
+        let measured = egui::vec2(168.0, 53.0);
+        assert_eq!(sized_box(measured, Some(two_digits), false), (168.0, 53.0));
     }
 
     #[test]
@@ -1326,10 +1362,22 @@ mod tests {
     #[test]
     fn floor_applies_after_rotation() {
         // Vertical windows swap the axes, and the floor is already in window
-        // orientation, so it must be compared against the swapped size.
-        let chosen = egui::vec2(125.0, 53.0);
+        // orientation, so it is applied to the swapped size.
+        let two_digit_height = egui::vec2(0.0, 120.0);
         let measured = egui::vec2(200.0, 60.0);
-        assert_eq!(sized_box(measured, Some(chosen), true), (125.0, 200.0));
+        assert_eq!(
+            sized_box(measured, Some(two_digit_height), true),
+            (80.0, 200.0)
+        );
+    }
+
+    #[test]
+    fn the_two_digit_floor_only_caps_the_width() {
+        // The floor must not force a minimum height: a single line of digits is
+        // shorter than two, and padding it out would leave a gap.
+        let two_digits = egui::vec2(120.0, 0.0);
+        let tall = egui::vec2(200.0, 30.0);
+        assert_eq!(sized_box(tall, Some(two_digits), false), (200.0, 40.0));
     }
 
     /// Commands a viewport was asked for during one frame, keyed by viewport.

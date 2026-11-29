@@ -314,6 +314,9 @@ pub struct Config {
     pub sprite_path: String,
     pub arc_thickness: f32,
     pub window_locked: bool,
+    /// Resize the panel to fit the digits as their count changes. Off keeps
+    /// whatever size the window was given.
+    pub auto_fit_text: bool,
     pub pos_x: i32,
     pub pos_y: i32,
     pub width: u32,
@@ -423,6 +426,7 @@ impl Default for Config {
             sprite_path: String::new(),
             arc_thickness: 12.0,
             window_locked: false,
+            auto_fit_text: true,
             pos_x: -1,
             pos_y: -1,
             width: 300,
