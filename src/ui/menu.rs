@@ -568,13 +568,10 @@ fn draw(ctx: &egui::Context) {
         .fixed_pos(Pos2::ZERO)
         .show(ctx, |ui| {
             egui::Frame::none()
-                .fill(palette.window_bg)
                 .inner_margin(egui::Margin::symmetric(
                     MENU_MARGIN,
                     MENU_MARGIN,
                 ))
-                .rounding(Rounding::same(MENU_ROUNDING))
-                .stroke(Stroke::new(1.5_f32, palette.border))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     for row in &rows {
@@ -603,10 +600,12 @@ fn draw(ctx: &egui::Context) {
                                 );
                                 let hovered = response.hovered();
                                 if hovered {
-                                    ui.painter().rect_filled(
+                                    crate::render::rounded_rect(
+                                        ui.painter(),
                                         rect,
-                                        Rounding::same(MENU_ROUNDING),
+                                        MENU_ROUNDING,
                                         palette.hover_bg,
+                                        Stroke::NONE,
                                     );
                                     let bar = Rect::from_min_size(
                                         rect.left_top() + Vec2::new(2.0, 5.0),
@@ -663,6 +662,21 @@ fn draw(ctx: &egui::Context) {
                 });
             content = ui.min_rect();
         });
+
+    // The panel is painted on the background layer rather than by the frame, so
+    // its corners use the smooth outline instead of egui's eight-segment arcs.
+    // The window rect is used rather than the content rect so the panel always
+    // reaches the cut-away corners the compositor makes transparent.
+    let window_rect = ctx.screen_rect();
+    if window_rect.is_positive() {
+        crate::render::rounded_rect(
+            &ctx.layer_painter(egui::LayerId::background()),
+            window_rect,
+            MENU_ROUNDING,
+            palette.window_bg,
+            Stroke::new(1.5_f32, palette.border),
+        );
+    }
 
     let desired = content.size().max(egui::vec2(160.0, 40.0));
     let pixels = [
@@ -863,7 +877,8 @@ mod tests {
     fn the_frame_and_the_row_highlight_share_one_rounding() {
         // The user asked for the menu's corners to match the highlight that
         // follows the mouse, so both must come from the same value rather
-        // than one hardcoding a number.
+        // than one hardcoding a number — and both must use the smooth painter,
+        // because egui's own rectangles only manage eight segments a corner.
         const SOURCE: &str = include_str!("menu.rs");
         let needle = ["Rounding", "::same(6.0)"].concat();
         assert!(
@@ -871,5 +886,11 @@ mod tests {
             "a hardcoded rounding was added instead of using MENU_ROUNDING"
         );
         assert_eq!(MENU_ROUNDING, 6.0);
+        let smooth = ["crate::render", "::rounded_rect("].concat();
+        assert_eq!(
+            SOURCE.matches(&smooth).count(),
+            2,
+            "the frame and the row highlight must both be painted smoothly"
+        );
     }
 }
