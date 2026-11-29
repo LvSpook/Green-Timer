@@ -886,7 +886,6 @@ impl TimerApp {
         }
         let response = ui.allocate_rect(rect, egui::Sense::click_and_drag());
 
-        // A small grip in the bottom-right corner scales the text to the
         // Resize from any of the four corners when unlocked.
         if !self.config.window_locked {
             let g = 16.0;
@@ -932,31 +931,16 @@ impl TimerApp {
 
             for (id, grip_rect, sx, sy, cursor) in corners {
                 let grip = ui.interact(grip_rect, ui.id().with(id), egui::Sense::drag());
-                let is_br = id == "grip-br";
-                if is_br || grip.hovered() || grip.dragged() {
-                    let grip_alpha = if grip.hovered() || grip.dragged() {
-                        190
-                    } else {
-                        70
-                    };
+                // Every corner looks the same: a faint outline appears only
+                // while the pointer is over it or a drag is in progress, so
+                // nothing in the overlay hints at being a handle at rest.
+                if grip.hovered() || grip.dragged() {
+                    let grip_alpha = if grip.dragged() { 190 } else { 70 };
                     let grip_stroke = egui::Stroke::new(
                         1.25_f32,
                         egui::Color32::from_rgba_unmultiplied(255, 255, 255, grip_alpha),
                     );
-                    let painter = ui.painter();
-                    if is_br {
-                        for offset in [4.0_f32, 8.0, 12.0] {
-                            painter.line_segment(
-                                [
-                                    egui::pos2(rect.right() - offset, rect.bottom() - 2.0),
-                                    egui::pos2(rect.right() - 2.0, rect.bottom() - offset),
-                                ],
-                                grip_stroke,
-                            );
-                        }
-                    } else {
-                        painter.rect_stroke(grip_rect.shrink(3.0), 2.0, grip_stroke);
-                    }
+                    ui.painter().rect_stroke(grip_rect.shrink(3.0), 2.0, grip_stroke);
                 }
                 if grip.hovered() || grip.dragged() {
                     ctx.set_cursor_icon(cursor);
@@ -1456,5 +1440,41 @@ mod tests {
         assert_eq!(current.width(), 560.0);
         assert_eq!(root_seen.width(), 125.0);
         assert_eq!(root_seen.height(), 53.0);
+    }
+
+    #[test]
+    fn every_corner_grip_looks_the_same() {
+        // The bottom-right corner used to draw a permanent diagonal hatch, so
+        // one corner advertised itself as a handle while the others stayed
+        // invisible. All four must paint the same outline, and only while the
+        // pointer is over them or a drag is under way.
+        let source = include_str!("app.rs");
+        // Build the needles at runtime so this test's own source text does not
+        // match the patterns it is looking for.
+        let special_case = ["is_", "br"].concat();
+        assert!(
+            !source.contains(&special_case),
+            "the bottom-right corner must not be special-cased"
+        );
+        let hatch = ["4.0_f32, 8.0", ", 12.0]"].concat();
+        assert!(
+            !source.contains(&hatch),
+            "the always-on hatch lines must be gone"
+        );
+        let outline = ["grip_rect.shrink(3.0)", ", 2.0, grip_stroke"].concat();
+        assert_eq!(
+            source.matches(&outline).count(),
+            1,
+            "all four corners share one outline drawing path"
+        );
+        let paint_at = source.find(&outline).expect("the outline is drawn");
+        let gate_text = ["if grip.hovered() || ", "grip.dragged() {"].concat();
+        let gate = source[..paint_at]
+            .rfind(&gate_text)
+            .expect("the outline sits behind a hover/drag check");
+        assert!(
+            paint_at - gate < 400,
+            "the outline must be drawn only while hovered or dragged"
+        );
     }
 }
