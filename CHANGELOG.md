@@ -26,7 +26,7 @@
 
 ### Right-Click Menu
 - **The menu stays on screen.** Right-clicking near the right edge now opens it to the left of the click instead of running off the screen, and near the bottom it opens upwards. It is placed correctly on the first frame, so it never flashes off-screen and jumps back.
-- **Its corners are rounded** to match the highlight that follows the mouse over each option.
+- **Its corners are rounded** to match the highlight that follows the mouse over each option, and the curve is smooth rather than faceted. The outline used to be built from eight straight segments per corner, which showed as a pale staircase; it is now drawn at a fixed high resolution.
 - **The Reset icon points the right way.** Its arrowhead now sits at the open end of the ring and points out of the gap, so it reads as a proper refresh arrow rather than a tick crossing the stroke.
 
 ### Settings Search
@@ -44,7 +44,7 @@
 - **A blank page, framed in your timer's colour.** There is no title bar, header, close button, counter or hint text: just the writing. The frame uses the timer's number colour, and the page behind the text uses the timer's own background.
 - **The page is see-through, the writing is not.** The note now has a real see-through surface, so the background fades towards whatever is behind it while the text stays fully solid. Its opacity is adjustable on the Notes tab, from fully solid to almost invisible, and starts on **Same as timer background**, which matches the timer panel's own fade.
 - **The frame can be turned off.** A "Show a border" option on the Notes tab removes it, letting the text use the space the border took.
-- **Its corners can be rounded.** A "Corner radius" slider on the Notes tab shapes the window itself, so the corners are genuinely cut away rather than drawn over. **Same as timer** matches the timer's own corners. Rounded corners and the see-through page work together, so a faded note has soft corners too.
+- **Its corners can be rounded.** A "Corner radius" slider on the Notes tab shapes the window itself, so the corners are genuinely cut away rather than drawn over. **Same as timer** matches the timer's own corners. The curve is drawn at a fixed high resolution, so a large radius stays smooth instead of turning into a staircase. Rounded corners and the see-through page work together, so a faded note has soft corners too.
 - **The text has its own colour,** with a picker on the Notes tab, or it can be left following the timer's numbers. The caret uses the text colour, and selected text is highlighted in a translucent version of the frame colour.
 - **It fills the block, wraps, and scrolls.** Long notes wrap at the window edge and scroll down inside the panel instead of overflowing.
 - **It follows the timer.** Drag the timer anywhere and the note travels with it, staying centred underneath, so the two can never be separated.

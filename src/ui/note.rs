@@ -509,10 +509,13 @@ fn draw(ctx: &egui::Context, config: &Config, generation: u64) {
     let radius = note_radius(config, window);
     let paper_rect = window.shrink(edge.width * 0.5);
     // The surface carries a real alpha channel, so the rounded corners simply
-    // show whatever is behind the note, exactly like the timer's own panel.
-    ctx.layer_painter(egui::LayerId::background()).rect(
+    // show whatever is behind the note, exactly like the timer's own panel. The
+    // outline is built by hand because egui's own rounded rectangle stops at
+    // eight segments a corner, which looks jagged once the radius is large.
+    crate::render::rounded_rect(
+        &ctx.layer_painter(egui::LayerId::background()),
         paper_rect,
-        egui::Rounding::same(radius),
+        radius,
         paper,
         edge,
     );

@@ -14,7 +14,7 @@
 
 use crate::config::{BorderStyle, Config, DisplayStyle, Rgb, Theme, WindowShape};
 use crate::engine::{ColorRole, Snapshot};
-use egui::{Color32, FontFamily, FontId, Pos2, Rect, Rounding, Stroke, Vec2};
+use egui::{Color32, FontFamily, FontId, Pos2, Rect, Stroke, Vec2};
 use std::sync::Arc;
 
 pub const CHALK_BOARD: Rgb = Rgb(46, 68, 50);
@@ -105,6 +105,104 @@ pub fn corner_radius(config: &Config, rect: Rect) -> f32 {
 
 pub fn to_color32(rgb: Rgb, alpha: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(rgb.0, rgb.1, rgb.2, alpha)
+}
+
+/// Segments used for each rounded corner when an outline is built by hand.
+///
+/// egui's own rounded rectangles pick a vertex count from the radius and stop at
+/// eight segments per corner, which reads as a staircase at high DPI: on a 6 pt
+/// corner the 1.5 pt border becomes a pale, blocky smear over the cut-away
+/// corner. Building the outline here keeps every corner equally smooth however
+/// large it gets.
+const CORNER_SEGMENTS: usize = 24;
+
+fn corner_points(points: &mut Vec<Pos2>, centre: Pos2, radius: f32, from: f32, to: f32) {
+    for step in 0..CORNER_SEGMENTS {
+        let t = step as f32 / CORNER_SEGMENTS as f32;
+        let angle = from + (to - from) * t;
+        points.push(centre + Vec2::new(angle.cos() * radius, angle.sin() * radius));
+    }
+}
+
+/// Points tracing a rounded rectangle clockwise from the top-left corner.
+pub fn smooth_rect_points(rect: Rect, radius: f32) -> Vec<Pos2> {
+    let radius = radius.clamp(0.0, rect.width().min(rect.height()) / 2.0);
+    if radius <= 0.0 {
+        return vec![
+            rect.left_top(),
+            rect.right_top(),
+            rect.right_bottom(),
+            rect.left_bottom(),
+        ];
+    }
+
+    use std::f32::consts::PI;
+    let mut points = Vec::with_capacity(CORNER_SEGMENTS * 4);
+    corner_points(
+        &mut points,
+        Pos2::new(rect.left() + radius, rect.top() + radius),
+        radius,
+        PI,
+        1.5 * PI,
+    );
+    corner_points(
+        &mut points,
+        Pos2::new(rect.right() - radius, rect.top() + radius),
+        radius,
+        1.5 * PI,
+        2.0 * PI,
+    );
+    corner_points(
+        &mut points,
+        Pos2::new(rect.right() - radius, rect.bottom() - radius),
+        radius,
+        0.0,
+        0.5 * PI,
+    );
+    corner_points(
+        &mut points,
+        Pos2::new(rect.left() + radius, rect.bottom() - radius),
+        radius,
+        0.5 * PI,
+        PI,
+    );
+    points
+}
+
+/// Paint a rounded rectangle with a smooth outline.
+///
+/// [`egui::Painter::rect`] is deliberately avoided: its corners are too coarse
+/// to read as round. The border is drawn on an inset path so its antialiased
+/// edge falls inside the fill rather than bleeding into whatever shows through
+/// a cut-away corner.
+pub fn rounded_rect(
+    painter: &egui::Painter,
+    rect: Rect,
+    radius: f32,
+    fill: Color32,
+    stroke: Stroke,
+) {
+    if !rect.is_positive() {
+        return;
+    }
+    let radius = radius.clamp(0.0, rect.width().min(rect.height()) / 2.0);
+
+    if fill.a() > 0 {
+        painter.add(egui::Shape::convex_polygon(
+            smooth_rect_points(rect, radius),
+            fill,
+            Stroke::NONE,
+        ));
+    }
+
+    if stroke.width > 0.0 && stroke.color.a() > 0 {
+        let inset = rect.shrink(stroke.width / 2.0);
+        let inner = (radius - stroke.width / 2.0).max(0.0);
+        painter.add(egui::Shape::closed_line(
+            smooth_rect_points(inset, inner),
+            stroke,
+        ));
+    }
 }
 
 /// Linear interpolation between two colours, used for the fade when the timer
@@ -249,18 +347,11 @@ pub fn draw_background(
         stroke.color = scale_alpha(stroke.color, alpha_scale);
     }
 
-    // Always inset by half the actual stroke width so theme borders never clip
-    // at the window edges or distort the rounded corners.
-    let paint_rect = if stroke.width > 0.0 {
-        rect.shrink(stroke.width / 2.0 + 0.5)
-    } else {
-        rect
-    };
-
-    let max_radius = (paint_rect.width().min(paint_rect.height()) / 2.0).max(0.0);
-    let radius = corner_radius(config, paint_rect).min(max_radius);
-    let rounding = Rounding::same(radius);
-    painter.rect(paint_rect, rounding, background, stroke);
+    // The outline painter insets the stroke by half its width, so passing the
+    // full rect keeps the border flush with the window edge instead of clipping.
+    let max_radius = (rect.width().min(rect.height()) / 2.0).max(0.0);
+    let radius = corner_radius(config, rect).min(max_radius);
+    rounded_rect(painter, rect, radius, background, stroke);
 }
 
 /// Shared UI colour palette derived from the active [`Theme`], used by the
