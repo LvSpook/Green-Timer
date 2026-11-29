@@ -31,3 +31,4 @@ Thumbs.db
 
 # Local agent workspace data
 .opencode/
+.probe/
