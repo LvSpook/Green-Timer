@@ -513,6 +513,7 @@ fn draw(ctx: &egui::Context) {
     let transparent = STATE.with(|state| state.borrow().made_transparent);
     if !transparent {
         let ok = crate::platform::set_window_transparent(MENU_WINDOW_TITLE);
+        log::debug!("menu transparency: {ok}");
         STATE.with(|state| state.borrow_mut().made_transparent = ok);
         if ok {
             // A newly transparent surface needs one more frame to settle.
@@ -571,7 +572,7 @@ fn draw(ctx: &egui::Context) {
                                 if hovered {
                                     ui.painter().rect_filled(
                                         rect,
-                                        Rounding::same(6.0),
+                                        Rounding::same(MENU_ROUNDING),
                                         palette.hover_bg,
                                     );
                                     let bar = Rect::from_min_size(
@@ -785,5 +786,19 @@ mod tests {
     fn an_empty_menu_still_has_a_usable_size() {
         let estimated = estimate_size(&[]);
         assert_eq!(estimated.y, 40.0);
+    }
+
+    #[test]
+    fn the_frame_and_the_row_highlight_share_one_rounding() {
+        // The user asked for the menu's corners to match the highlight that
+        // follows the mouse, so both must come from the same value rather
+        // than one hardcoding a number.
+        const SOURCE: &str = include_str!("menu.rs");
+        let needle = ["Rounding", "::same(6.0)"].concat();
+        assert!(
+            !SOURCE.contains(&needle),
+            "a hardcoded rounding was added instead of using MENU_ROUNDING"
+        );
+        assert_eq!(MENU_ROUNDING, 6.0);
     }
 }
