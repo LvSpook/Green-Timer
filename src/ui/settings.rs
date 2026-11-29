@@ -72,12 +72,80 @@ pub struct SettingsState {
     io_status: Option<String>,
     /// Search filter for jumping to settings across tabs.
     search_query: String,
+    /// A setting the search just jumped to, flashed for a moment so it can be
+    /// spotted in its tab.
+    pulse: Option<Pulse>,
     /// Draft being edited in the Custom Theme Builder.
     theme_builder: crate::config::CustomTheme,
     /// Text in the Notes tab's editor. Saved only when Save is pressed.
     note_draft: String,
     /// Brief feedback under the note editor.
     note_status: Option<String>,
+}
+
+/// A setting the search result pointed at, with the moment it was requested.
+struct Pulse {
+    anchor: &'static str,
+    started: std::time::Instant,
+}
+
+/// How long the "where is it" flash lasts.
+const PULSE_SECONDS: f32 = 1.6;
+
+/// One setting that can be edited straight from the search results.
+#[derive(Clone, Copy)]
+enum Hit {
+    Mode,
+    TextCountdown,
+    TextClockFormat,
+    TextTargetTime,
+    TextLabel,
+    Decimals,
+    AlwaysShowHours,
+    HideLeadingZeros,
+    AutoReset,
+    WarningBeeps,
+    UseThreshold,
+    PomoWork,
+    PomoBreak,
+    PomoLong,
+    PomoCycles,
+    IntervalWork,
+    IntervalRest,
+    IntervalRounds,
+    Theme,
+    DisplayStyle,
+    ShowText,
+    ShowBackground,
+    WindowShape,
+    CornerRadius,
+    BorderStyle,
+    WindowBlur,
+    Padding,
+    ArcThickness,
+    Opacity,
+    BackgroundOpacity,
+    FontSize,
+    TextOutline,
+    UseGradient,
+    PulseOnWarning,
+    MiniMode,
+    HoverToFade,
+    NormalColor,
+    Rotation,
+    WindowLocked,
+    AutoStart,
+    EdgeSnapping,
+    StartMinimized,
+    ReduceMotion,
+    GhostMode,
+    SoundCue,
+    Prereleases,
+    NoteTextColour,
+    NoteOpacity,
+    NoteBorder,
+    NoteCorners,
+    NoteWidth,
 }
 
 #[derive(Default)]
@@ -129,6 +197,7 @@ impl Default for SettingsState {
             new_profile_name: String::new(),
             io_status: None,
             search_query: String::new(),
+            pulse: None,
             theme_builder: crate::config::CustomTheme::default(),
             note_draft: String::new(),
             note_status: None,
@@ -283,14 +352,7 @@ impl SettingsState {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    if !self.search_query.is_empty() && ui.small_button("X").clicked() {
-                                        self.search_query.clear();
-                                    }
-                                    ui.add(
-                                        egui::TextEdit::singleline(&mut self.search_query)
-                                            .desired_width(150.0)
-                                            .hint_text("Search settings\u{2026}"),
-                                    );
+                                    search_field(ui, &mut self.search_query);
                                 },
                             );
                         });
@@ -406,75 +468,329 @@ impl SettingsState {
 
     fn search_results(&mut self, ui: &mut egui::Ui) {
         let q = self.search_query.trim().to_lowercase();
-        const ENTRIES: &[(&str, &str, Tab)] = &[
-            ("Mode (Count Up, Countdown, Clock, Pomodoro, Interval, Target Time)", "Timer", Tab::General),
-            ("Quick Adjust (+1m, -1m, +10s, -10s)", "Timer", Tab::General),
-            ("Decimal precision", "Timer", Tab::General),
-            ("Always show hours (HH:MM:SS)", "Timer", Tab::General),
-            ("Hide leading zeros (compact digits)", "Timer", Tab::General),
-            ("Auto-reset on zero (loop countdown)", "Timer", Tab::General),
-            ("Warning beeps (10s, 3-2-1)", "Timer", Tab::General),
-            ("Gray threshold & threshold time", "Timer", Tab::General),
-            ("Pomodoro (work, break, cycles)", "Timer", Tab::General),
-            ("Interval / HIIT (work, rest, rounds)", "Timer", Tab::General),
-            ("Target Time (countdown to clock)", "Timer", Tab::General),
-            ("Lap History & CSV Export", "Timer", Tab::General),
-            ("Theme & Custom Theme Builder", "Appearance", Tab::Appearance),
-            ("Custom label above timer", "Appearance", Tab::Appearance),
-            ("Display style (Text, Arc, Bar, Fluid, Sprite)", "Appearance", Tab::Appearance),
-            ("Show timer text", "Appearance", Tab::Appearance),
-            ("Show background & background shape", "Appearance", Tab::Appearance),
-            ("Edge distance & corner radius", "Appearance", Tab::Appearance),
-            ("Border style & border thickness", "Appearance", Tab::Appearance),
-            ("Native blur / acrylic", "Appearance", Tab::Appearance),
-            ("Window opacity", "Appearance", Tab::Appearance),
-            ("Font family & font size", "Appearance", Tab::Appearance),
-            ("Text outline & text drop shadow", "Appearance", Tab::Appearance),
-            ("Gradient fill & gradient end color", "Appearance", Tab::Appearance),
-            ("Pulse on warning", "Appearance", Tab::Appearance),
-            ("Compact mini-mode", "Appearance", Tab::Appearance),
-            ("Hover-to-fade & fade opacity", "Appearance", Tab::Appearance),
-            ("Normal & threshold colours", "Appearance", Tab::Appearance),
-            ("Rotation (0 / 90 / 270)", "Behavior", Tab::Behavior),
-            ("Lock position (prevent dragging)", "Behavior", Tab::Behavior),
-            ("Auto-start on launch", "Behavior", Tab::Behavior),
-            ("Edge snapping (magnetic screen edges)", "Behavior", Tab::Behavior),
-            ("Start hidden (system tray)", "Behavior", Tab::Behavior),
-            ("Reduce motion (disable animations)", "Behavior", Tab::Behavior),
-            ("Ghost mode (click-through)", "Behavior", Tab::Behavior),
-            ("Sound cue & custom WAV", "Behavior", Tab::Behavior),
-            ("Auto-pause target app", "Behavior", Tab::Behavior),
-            ("Snap position (6 presets)", "Behavior", Tab::Behavior),
-            ("Right-Click Menu Items customizer", "Behavior", Tab::Behavior),
-            ("Saved Profiles & Per-App Auto-Switch", "Behavior", Tab::Behavior),
-            ("Import / Export Settings (JSON)", "Behavior", Tab::Behavior),
-            ("Note (single note, opens on left-click)", "Notes", Tab::Notes),
-            ("Global Hotkeys (Start/Pause, Reset, Lap, Ghost, Show/Hide, Mini-Mode)", "Hotkeys", Tab::Hotkeys),
-            ("Custom hotkeys (extra bindings for any action)", "Hotkeys", Tab::Hotkeys),
-            ("Updates & About", "About", Tab::About),
-            ("Update to pre-releases (work in progress builds)", "Behavior", Tab::Behavior),
-        ];
-
         ui.label(egui::RichText::new(format!("Matches for \"{}\":", self.search_query.trim())).strong());
         ui.add_space(6.0);
         let mut found = 0;
         egui::ScrollArea::vertical().show(ui, |ui| {
-            for (name, tab_name, tab) in ENTRIES {
-                if name.to_lowercase().contains(&q) || tab_name.to_lowercase().contains(&q) {
-                    found += 1;
-                    ui.horizontal(|ui| {
-                        if ui.button(format!("Open {tab_name}")).clicked() {
-                            self.tab = *tab;
-                            self.search_query.clear();
-                        }
-                        ui.label(*name);
-                    });
+            for (name, tab_name, tab, hit, anchor) in SEARCH_ENTRIES {
+                if !name.to_lowercase().contains(&q) && !tab_name.to_lowercase().contains(&q) {
+                    continue;
                 }
+                found += 1;
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(*name).strong());
+                    ui.with_layout(
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            if ui
+                                .small_button("\u{2197}")
+                                .on_hover_text("Go to this setting")
+                                .clicked()
+                            {
+                                self.tab = *tab;
+                                self.pulse = Some(Pulse {
+                                    anchor,
+                                    started: std::time::Instant::now(),
+                                });
+                                self.search_query.clear();
+                            }
+                            ui.small(format!("\u{00b7} {tab_name}"));
+                        },
+                    );
+                });
+                ui.horizontal(|ui| {
+                    match hit {
+                        Some(hit) => {
+                            if self.hit_control(ui, *hit) {
+                                // Any edit here behaves like the same control in
+                                // its own tab: the draft is previewed live.
+                            }
+                        }
+                        None => {
+                            ui.small("Opens this section in its tab \u{2014} use the arrow.");
+                        }
+                    }
+                });
             }
             if found == 0 {
                 ui.small("No matching settings found.");
             }
         });
+    }
+
+    /// Draw the editor for one search hit, returning whether it changed.
+    fn hit_control(&mut self, ui: &mut egui::Ui, hit: Hit) -> bool {
+        let mut changed = false;
+        match hit {
+            Hit::Mode => {
+                egui::ComboBox::from_id_salt("search-mode")
+                    .selected_text(mode_label(self.draft.mode))
+                    .show_ui(ui, |ui| {
+                        for option in Mode::ALL {
+                            changed |= ui
+                                .selectable_value(&mut self.draft.mode, option, mode_label(option))
+                                .changed();
+                        }
+                    });
+            }
+            Hit::Decimals => changed = ui.add(egui::Slider::new(&mut self.draft.decimals, 0..=3)).changed(),
+            Hit::AlwaysShowHours => changed = ui.checkbox(&mut self.draft.always_show_hours, "HH:MM:SS").changed(),
+            Hit::HideLeadingZeros => changed = ui.checkbox(&mut self.draft.hide_leading_zeros, "Compact digits").changed(),
+            Hit::AutoReset => changed = ui.checkbox(&mut self.draft.auto_reset_on_zero, "Loop countdown").changed(),
+            Hit::WarningBeeps => changed = ui.checkbox(&mut self.draft.warning_beeps, "Beep at 10s, 3-2-1").changed(),
+            Hit::UseThreshold => changed = ui.checkbox(&mut self.draft.use_threshold, "Change colour past the threshold").changed(),
+            Hit::PomoWork => changed = ui.add(egui::DragValue::new(&mut self.draft.pomo_work).range(1.0..=240.0).suffix(" min")).changed(),
+            Hit::PomoBreak => changed = ui.add(egui::DragValue::new(&mut self.draft.pomo_break).range(1.0..=120.0).suffix(" min")).changed(),
+            Hit::PomoLong => changed = ui.add(egui::DragValue::new(&mut self.draft.pomo_long_break).range(1.0..=240.0).suffix(" min")).changed(),
+            Hit::PomoCycles => changed = ui.add(egui::DragValue::new(&mut self.draft.pomo_cycles).range(1..=100)).changed(),
+            Hit::IntervalWork => changed = ui.add(egui::DragValue::new(&mut self.draft.interval_work).range(1.0..=3600.0).suffix(" s")).changed(),
+            Hit::IntervalRest => changed = ui.add(egui::DragValue::new(&mut self.draft.interval_rest).range(1.0..=3600.0).suffix(" s")).changed(),
+            Hit::IntervalRounds => changed = ui.add(egui::DragValue::new(&mut self.draft.interval_rounds).range(1..=200)).changed(),
+            Hit::TextCountdown => changed = ui.add(egui::TextEdit::singleline(&mut self.text.countdown).hint_text("e.g. 5:00")).changed(),
+            Hit::TextClockFormat => changed = ui.add(egui::TextEdit::singleline(&mut self.text.clock_format).hint_text("%H:%M:%S")).changed(),
+            Hit::TextTargetTime => changed = ui.add(egui::TextEdit::singleline(&mut self.text.target_time).hint_text("17:00")).changed(),
+            Hit::TextLabel => changed = ui.add(egui::TextEdit::singleline(&mut self.draft.custom_label).hint_text("Optional label")).changed(),
+            Hit::Theme => {
+                let current = self
+                    .draft
+                    .active_custom_theme
+                    .clone()
+                    .unwrap_or_else(|| theme_label(self.draft.theme).to_string());
+                egui::ComboBox::from_id_salt("search-theme")
+                    .selected_text(current)
+                    .show_ui(ui, |ui| {
+                        for theme in Theme::ALL {
+                            let selected =
+                                self.draft.active_custom_theme.is_none() && self.draft.theme == theme;
+                            if ui.selectable_label(selected, theme_label(theme)).clicked() {
+                                self.draft.theme = theme;
+                                self.draft.active_custom_theme = None;
+                                changed = true;
+                            }
+                        }
+                    });
+            }
+            Hit::DisplayStyle => {
+                egui::ComboBox::from_id_salt("search-style")
+                    .selected_text(style_label(self.draft.display_style))
+                    .show_ui(ui, |ui| {
+                        for style in [
+                            DisplayStyle::Text,
+                            DisplayStyle::Arc,
+                            DisplayStyle::Bar,
+                            DisplayStyle::Fluid,
+                            DisplayStyle::Sprite,
+                        ] {
+                            changed |= ui
+                                .selectable_value(&mut self.draft.display_style, style, style_label(style))
+                                .changed();
+                        }
+                    });
+            }
+            Hit::ShowText => changed = ui.checkbox(&mut self.draft.show_text, "Show the digits").changed(),
+            Hit::ShowBackground => changed = ui.checkbox(&mut self.draft.show_background, "Enable background panel").changed(),
+            Hit::WindowShape => {
+                egui::ComboBox::from_id_salt("search-shape")
+                    .selected_text(shape_label(self.draft.window_shape))
+                    .show_ui(ui, |ui| {
+                        for shape in [
+                            WindowShape::Rectangular,
+                            WindowShape::Rounded,
+                            WindowShape::Capsule,
+                        ] {
+                            changed |= ui
+                                .selectable_value(&mut self.draft.window_shape, shape, shape_label(shape))
+                                .changed();
+                        }
+                    });
+            }
+            Hit::CornerRadius => {
+                changed = ui
+                    .add(egui::Slider::new(&mut self.draft.corner_radius, 0..=100).suffix(" px"))
+                    .changed()
+            }
+            Hit::BorderStyle => {
+                egui::ComboBox::from_id_salt("search-border")
+                    .selected_text(border_label(self.draft.border_style))
+                    .show_ui(ui, |ui| {
+                        for style in [BorderStyle::None, BorderStyle::Thin, BorderStyle::Neon] {
+                            changed |= ui
+                                .selectable_value(&mut self.draft.border_style, style, border_label(style))
+                                .changed();
+                        }
+                    });
+            }
+            Hit::WindowBlur => changed = ui.checkbox(&mut self.draft.window_blur, "Blur behind panel").changed(),
+            Hit::Padding => {
+                changed = ui
+                    .add(egui::Slider::new(&mut self.draft.padding, 0..=100).suffix(" px"))
+                    .changed()
+            }
+            Hit::ArcThickness => {
+                changed = ui
+                    .add(egui::Slider::new(&mut self.draft.arc_thickness, 1.0..=50.0).suffix(" px"))
+                    .changed()
+            }
+            Hit::Opacity => {
+                let mut value = (self.draft.opacity * 100.0).round() as u8;
+                if ui.add(egui::Slider::new(&mut value, 10..=100).suffix(" %")).changed() {
+                    self.draft.opacity = value as f32 / 100.0;
+                    changed = true;
+                }
+            }
+            Hit::BackgroundOpacity => {
+                let following = self.draft.background_opacity.is_none();
+                let mut value = (crate::render::background_opacity(&self.draft) * 100.0).round() as u8;
+                if ui
+                    .add(
+                        egui::Slider::new(&mut value, 0..=100)
+                            .suffix(" %")
+                            .clamping(egui::SliderClamping::Always),
+                    )
+                    .changed()
+                {
+                    self.draft.background_opacity = Some(value as f32 / 100.0);
+                    changed = true;
+                }
+                if ui
+                    .add_enabled(!following, egui::Button::new("Reset"))
+                    .on_hover_text("Back to the automatic value")
+                    .clicked()
+                {
+                    self.draft.background_opacity = None;
+                    changed = true;
+                }
+            }
+            Hit::FontSize => {
+                changed = ui
+                    .add(egui::Slider::new(&mut self.draft.font_size, 8..=300).suffix(" pt"))
+                    .changed()
+            }
+            Hit::TextOutline => changed = ui.checkbox(&mut self.draft.text_outline, "Outline the digits").changed(),
+            Hit::UseGradient => changed = ui.checkbox(&mut self.draft.use_gradient, "Blend progress colour").changed(),
+            Hit::PulseOnWarning => changed = ui.checkbox(&mut self.draft.pulse_on_warning, "Animate warning state").changed(),
+            Hit::MiniMode => changed = ui.checkbox(&mut self.draft.mini_mode, "Mini overlay").changed(),
+            Hit::HoverToFade => changed = ui.checkbox(&mut self.draft.hover_to_fade, "Fade on mouse hover").changed(),
+            Hit::NormalColor => {
+                let mut rgb = [self.draft.normal_color.0, self.draft.normal_color.1, self.draft.normal_color.2];
+                if ui.color_edit_button_srgb(&mut rgb).changed() {
+                    self.draft.normal_color = Rgb(rgb[0], rgb[1], rgb[2]);
+                    changed = true;
+                }
+                ui.monospace(self.draft.normal_color.to_hex());
+            }
+            Hit::Rotation => {
+                egui::ComboBox::from_id_salt("search-rotation")
+                    .selected_text(rotation_label(self.draft.rotation))
+                    .show_ui(ui, |ui| {
+                        for rotation in [Rotation::None, Rotation::Cw90, Rotation::Cw270] {
+                            changed |= ui
+                                .selectable_value(&mut self.draft.rotation, rotation, rotation_label(rotation))
+                                .changed();
+                        }
+                    });
+            }
+            Hit::WindowLocked => changed = ui.checkbox(&mut self.draft.window_locked, "Prevent dragging").changed(),
+            Hit::AutoStart => changed = ui.checkbox(&mut self.draft.auto_start_on_launch, "Start counting on launch").changed(),
+            Hit::EdgeSnapping => changed = ui.checkbox(&mut self.draft.edge_snapping, "Snap to screen edges").changed(),
+            Hit::StartMinimized => changed = ui.checkbox(&mut self.draft.start_minimized, "Start in the tray").changed(),
+            Hit::ReduceMotion => changed = ui.checkbox(&mut self.draft.reduce_motion, "Disable animations").changed(),
+            Hit::GhostMode => changed = ui.checkbox(&mut self.draft.ghost_mode, "Clicks pass through the timer").changed(),
+            Hit::SoundCue => changed = ui.checkbox(&mut self.draft.sound_cue, "On zero / phase change").changed(),
+            Hit::Prereleases => changed = ui.checkbox(&mut self.draft.include_prereleases, "Offer work-in-progress builds").changed(),
+            Hit::NoteTextColour => {
+                let mut follows = self.draft.note_text_color.is_none();
+                if ui.checkbox(&mut follows, "Follow the timer's numbers").changed() {
+                    self.draft.note_text_color = if follows {
+                        None
+                    } else {
+                        Some(self.draft.normal_color)
+                    };
+                    changed = true;
+                }
+                if let Some(colour) = self.draft.note_text_color.as_mut() {
+                    let mut rgb = [colour.0, colour.1, colour.2];
+                    if ui.color_edit_button_srgb(&mut rgb).changed() {
+                        *colour = Rgb(rgb[0], rgb[1], rgb[2]);
+                        changed = true;
+                    }
+                }
+            }
+            Hit::NoteOpacity => {
+                let following = self.draft.note_bg_opacity.is_none();
+                let mut value = (crate::note::note_opacity(&self.draft) * 100.0).round() as u8;
+                if ui
+                    .add(
+                        egui::Slider::new(&mut value, 0..=100)
+                            .suffix(" %")
+                            .clamping(egui::SliderClamping::Always),
+                    )
+                    .changed()
+                {
+                    self.draft.note_bg_opacity = Some(value as f32 / 100.0);
+                    changed = true;
+                }
+                if ui
+                    .add_enabled(!following, egui::Button::new("Same as timer background"))
+                    .clicked()
+                {
+                    self.draft.note_bg_opacity = None;
+                    changed = true;
+                }
+            }
+            Hit::NoteBorder => changed = ui.checkbox(&mut self.draft.note_border, "Show a border").changed(),
+            Hit::NoteCorners => {
+                let mut value = self.draft.note_corner_radius.unwrap_or(self.draft.corner_radius);
+                if ui.add(egui::Slider::new(&mut value, 0..=120).suffix(" px")).changed() {
+                    self.draft.note_corner_radius = Some(value);
+                    changed = true;
+                }
+            }
+            Hit::NoteWidth => {
+                let min = crate::config::NOTE_MIN_SIDE;
+                changed |= ui
+                    .add(egui::DragValue::new(&mut self.draft.note_width).range(min..=2_000).suffix(" px"))
+                    .changed();
+                ui.label("\u{00D7}");
+                changed |= ui
+                    .add(egui::DragValue::new(&mut self.draft.note_height).range(min..=2_000).suffix(" px"))
+                    .changed();
+            }
+        }
+        changed
+    }
+
+    /// The label of a setting, flashed for a moment when the search's "go to"
+    /// arrow has just pointed at it.
+    fn label_cell(&self, ui: &mut egui::Ui, anchor: &'static str, text: &str) {
+        let shown = ui.label(text);
+        self.pulse_around(ui, shown.rect, anchor);
+    }
+
+    /// A label with a hover tip, also flashable by the search.
+    fn tip_field(&self, ui: &mut egui::Ui, anchor: &'static str, text: &str, tip: &str) {
+        let shown = ui.label(text).on_hover_text(tip);
+        self.pulse_around(ui, shown.rect, anchor);
+    }
+
+    /// Outline `rect` while the search's "go to" flash for `anchor` is running.
+    fn pulse_around(&self, ui: &mut egui::Ui, rect: egui::Rect, anchor: &str) {
+        let Some(pulse) = &self.pulse else {
+            return;
+        };
+        if pulse.anchor != anchor {
+            return;
+        }
+        let Some(blink) = pulse_blink(pulse.started.elapsed().as_secs_f32()) else {
+            return;
+        };
+        let accent = crate::render::ui_palette_for_config(&self.draft).accent;
+        let colour = accent.gamma_multiply(0.25 + 0.75 * blink);
+        let grown = rect.expand2(egui::vec2(4.0, 2.0));
+        ui.painter()
+            .rect_stroke(grown, egui::Rounding::same(4.0), egui::Stroke::new(2.0_f32, colour));
+        ui.ctx().request_repaint();
     }
 
     fn general_tab(&mut self, ui: &mut egui::Ui, app: &mut TimerApp) {
@@ -485,7 +801,7 @@ impl SettingsState {
             .num_columns(2)
             .spacing([12.0, 8.0])
             .show(ui, |ui| {
-                ui.label("Timer Mode");
+                self.label_cell(ui, "mode", "Timer Mode");
                 egui::ComboBox::from_id_salt("mode")
                     .selected_text(mode_label(self.draft.mode))
                     .show_ui(ui, |ui| {
@@ -496,7 +812,7 @@ impl SettingsState {
                 ui.end_row();
 
                 if mode == Mode::Down {
-                    ui.label("Countdown Start");
+                    self.label_cell(ui, "countdown", "Countdown Start");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.text.countdown)
                             .hint_text("e.g. 5:00, 90, or 0:01:30"),
@@ -523,8 +839,9 @@ impl SettingsState {
                 }
 
                 if mode == Mode::Clock {
-                    tip_label(
+                    self.tip_field(
                         ui,
+                        "clock",
                         "Clock Format",
                         "Time format string (e.g. %H:%M:%S for 24h or %I:%M %p for 12h).",
                     );
@@ -536,8 +853,9 @@ impl SettingsState {
                 }
 
                 if mode == Mode::TargetTime {
-                    tip_label(
+                    self.tip_field(
                         ui,
+                        "target-time",
                         "Target Time",
                         "24-hour local time to count down to (e.g. 17:00 or 20:30:00).",
                     );
@@ -549,8 +867,9 @@ impl SettingsState {
                 }
 
                 if !matches!(mode, Mode::Clock | Mode::TargetTime) {
-                    tip_label(
+                    self.tip_field(
                         ui,
+                        "quick-adjust",
                         "Quick adjust",
                         "Add or subtract time on the fly without stopping the timer.",
                     );
@@ -570,20 +889,22 @@ impl SettingsState {
                 }
 
                 if mode != Mode::Clock {
-                    ui.label("Decimal precision");
+                    self.label_cell(ui, "decimals", "Decimal precision");
                     ui.add(egui::Slider::new(&mut self.draft.decimals, 0..=3));
                     ui.end_row();
 
-                    tip_label(
+                    self.tip_field(
                         ui,
+                        "hours",
                         "Always show hours",
                         "Keep an 00: hours prefix visible even when the timer is under 60 minutes.",
                     );
                     ui.checkbox(&mut self.draft.always_show_hours, "HH:MM:SS");
                     ui.end_row();
 
-                    tip_label(
+                    self.tip_field(
                         ui,
+                        "zeros",
                         "Hide leading zeros",
                         "Omit leading zeros (e.g. show 5:00 instead of 05:00, or 9.50 instead of 00:09.50).",
                     );
@@ -592,8 +913,9 @@ impl SettingsState {
                 }
 
                 if mode == Mode::Down {
-                    tip_label(
+                    self.tip_field(
                         ui,
+                        "auto-reset",
                         "Auto-reset on zero",
                         "Automatically loop back to the starting time instead of counting overdue.",
                     );
@@ -605,8 +927,9 @@ impl SettingsState {
                     mode,
                     Mode::Down | Mode::Pomodoro | Mode::Interval | Mode::TargetTime
                 ) {
-                    tip_label(
+                    self.tip_field(
                         ui,
+                        "beeps",
                         "Warning beeps",
                         "Play a short cue at 10 seconds and 3-2-1 before reaching zero.",
                     );
@@ -618,8 +941,9 @@ impl SettingsState {
                     mode,
                     Mode::Up | Mode::Down | Mode::Interval | Mode::TargetTime
                 ) {
-                    tip_label(
+                    self.tip_field(
                         ui,
+                        "threshold",
                         "Gray threshold",
                         "Automatically switch to the threshold color once the timer crosses the limit below.",
                     );
@@ -648,13 +972,13 @@ impl SettingsState {
                     .num_columns(2)
                     .spacing([12.0, 6.0])
                     .show(ui, |ui| {
-                        ui.label("Work (seconds)");
+                        self.label_cell(ui, "interval", "Work (seconds)");
                         ui.add(egui::TextEdit::singleline(&mut self.text.interval_work));
                         ui.end_row();
-                        ui.label("Rest (seconds)");
+                        self.label_cell(ui, "interval", "Rest (seconds)");
                         ui.add(egui::TextEdit::singleline(&mut self.text.interval_rest));
                         ui.end_row();
-                        ui.label("Total rounds");
+                        self.label_cell(ui, "interval", "Total rounds");
                         ui.add(egui::DragValue::new(&mut self.draft.interval_rounds).range(1..=200));
                         ui.end_row();
                     });
@@ -669,16 +993,16 @@ impl SettingsState {
                     .num_columns(2)
                     .spacing([12.0, 6.0])
                     .show(ui, |ui| {
-                        ui.label("Work length (min)");
+                        self.label_cell(ui, "pomodoro", "Work length (min)");
                         ui.add(egui::TextEdit::singleline(&mut self.text.pomo_work));
                         ui.end_row();
-                        ui.label("Short break (min)");
+                        self.label_cell(ui, "pomodoro", "Short break (min)");
                         ui.add(egui::TextEdit::singleline(&mut self.text.pomo_break));
                         ui.end_row();
-                        ui.label("Long break (min)");
+                        self.label_cell(ui, "pomodoro", "Long break (min)");
                         ui.add(egui::TextEdit::singleline(&mut self.text.pomo_long));
                         ui.end_row();
-                        ui.label("Sessions per long break");
+                        self.label_cell(ui, "pomodoro", "Sessions per long break");
                         ui.add(egui::DragValue::new(&mut self.draft.pomo_cycles).range(1..=100));
                         ui.end_row();
                     });
@@ -692,7 +1016,7 @@ impl SettingsState {
 
         if !matches!(mode, Mode::Clock | Mode::TargetTime) {
             ui.add_space(8.0);
-            ui.collapsing(
+            let lap_header = ui.collapsing(
                 format!("Lap History ({})", app.engine.lap_history().len()),
                 |ui| {
                 ui.horizontal(|ui| {
@@ -728,6 +1052,7 @@ impl SettingsState {
                     }
                 },
             );
+            self.pulse_around(ui, lap_header.header_response.rect, "laps");
         }
     }
 
@@ -736,8 +1061,9 @@ impl SettingsState {
             .num_columns(2)
             .spacing([12.0, 8.0])
             .show(ui, |ui| {
-                tip_label(
+                self.tip_field(
                     ui,
+                    "theme",
                     "Theme",
                     "Applies a curated or custom color palette to the overlay, Settings, menu, and tray icon.",
                 );
@@ -776,8 +1102,9 @@ impl SettingsState {
                     });
                 ui.end_row();
 
-                tip_label(
+                self.tip_field(
                     ui,
+                    "label",
                     "Custom label",
                     "Optional short title shown above the timer numbers (e.g. WORK, BRB, BOSS).",
                 );
@@ -787,7 +1114,7 @@ impl SettingsState {
                 );
                 ui.end_row();
 
-                ui.label("Display style");
+                self.label_cell(ui, "style", "Display style");
                 egui::ComboBox::from_id_salt("style")
                     .selected_text(style_label(self.draft.display_style))
                     .show_ui(ui, |ui| {
@@ -807,7 +1134,7 @@ impl SettingsState {
                     });
                 ui.end_row();
 
-                ui.label("Show timer text");
+                self.label_cell(ui, "show-text", "Show timer text");
                 ui.checkbox(&mut self.draft.show_text, "");
                 ui.end_row();
 
@@ -824,8 +1151,9 @@ impl SettingsState {
                     ui.end_row();
                 }
 
-                tip_label(
+                self.tip_field(
                     ui,
+                    "background",
                     "Show background",
                     "Draw the background panel behind the timer. Turn off for a floating transparent look.",
                 );
@@ -833,7 +1161,7 @@ impl SettingsState {
                 ui.end_row();
 
                 if self.draft.show_background {
-                    ui.label("Background shape");
+                    self.label_cell(ui, "shape", "Background shape");
                     egui::ComboBox::from_id_salt("shape")
                         .selected_text(shape_label(self.draft.window_shape))
                         .show_ui(ui, |ui| {
@@ -852,14 +1180,14 @@ impl SettingsState {
                     ui.end_row();
 
                     if self.draft.window_shape == WindowShape::Rounded {
-                        ui.label("Corner radius");
+                        self.label_cell(ui, "shape", "Corner radius");
                         ui.add(
                             egui::Slider::new(&mut self.draft.corner_radius, 0..=100).suffix(" px"),
                         );
                         ui.end_row();
                     }
 
-                    ui.label("Border style");
+                    self.label_cell(ui, "border", "Border style");
                     egui::ComboBox::from_id_salt("border")
                         .selected_text(border_label(self.draft.border_style))
                         .show_ui(ui, |ui| {
@@ -887,8 +1215,9 @@ impl SettingsState {
                     }
 
                     if platform::IS_WINDOWS {
-                        tip_label(
+                        self.tip_field(
                             ui,
+                            "blur",
                             "Native blur / acrylic",
                             "Apply Windows translucent blur behind the timer panel.",
                         );
@@ -899,8 +1228,9 @@ impl SettingsState {
 
                 // The digits keep this distance from every edge, so the panel
                 // only changes size when a leading zero appears or disappears.
-                tip_label(
+                self.tip_field(
                     ui,
+                    "padding",
                     "Edge distance",
                     "Space between the digits and the background edge, the same on all four sides. \
                      Kept constant as the timer's digits change, so the panel only grows or shrinks \
@@ -912,14 +1242,14 @@ impl SettingsState {
                 // The arc has no other use for this value, so it is hidden while
                 // another display style is selected.
                 if self.draft.display_style == DisplayStyle::Arc {
-                    ui.label("Arc thickness");
+                    self.label_cell(ui, "arc", "Arc thickness");
                     ui.add(
                         egui::Slider::new(&mut self.draft.arc_thickness, 1.0..=50.0).suffix(" px"),
                     );
                     ui.end_row();
                 }
 
-                ui.label("Window opacity");
+                self.label_cell(ui, "opacity", "Window opacity");
                 let mut opacity = (self.draft.opacity * 100.0).round() as u8;
                 if ui
                     .add(egui::Slider::new(&mut opacity, 10..=100).suffix(" %"))
@@ -929,8 +1259,8 @@ impl SettingsState {
                 }
                 ui.end_row();
 
-                ui.label("Background opacity");
                 ui.horizontal(|ui| {
+                    self.label_cell(ui, "bg-opacity", "Background opacity");
                     let following = self.draft.background_opacity.is_none();
                     let mut alpha =
                         (crate::render::background_opacity(&self.draft) * 100.0).round() as u8;
@@ -958,7 +1288,7 @@ impl SettingsState {
                 ui.end_row();
 
                 if self.draft.show_text {
-                    ui.label("Font family");
+                    self.label_cell(ui, "font", "Font family");
                     egui::ComboBox::from_id_salt("font")
                         .selected_text(self.text.font_family.clone())
                         .show_ui(ui, |ui| {
@@ -972,11 +1302,11 @@ impl SettingsState {
                         });
                     ui.end_row();
 
-                    ui.label("Font size");
+                    self.label_cell(ui, "font", "Font size");
                     ui.add(egui::Slider::new(&mut self.draft.font_size, 8..=300).suffix(" pt"));
                     ui.end_row();
 
-                    ui.label("Text outline");
+                    self.label_cell(ui, "outline", "Text outline");
                     ui.checkbox(&mut self.draft.text_outline, "");
                     ui.end_row();
 
@@ -994,8 +1324,9 @@ impl SettingsState {
                     self.draft.display_style,
                     DisplayStyle::Bar | DisplayStyle::Fluid | DisplayStyle::Arc
                 ) {
-                    tip_label(
+                    self.tip_field(
                         ui,
+                        "gradient",
                         "Gradient fill",
                         "Smoothly blends the progress fill toward the gradient end color as time runs low.",
                     );
@@ -1003,32 +1334,36 @@ impl SettingsState {
                     ui.end_row();
                 }
 
-                tip_label(
+                self.tip_field(
                     ui,
+                    "pulse",
                     "Pulse on warning",
                     "Gently pulses the overlay border and glow when overdue or past the threshold.",
                 );
                 ui.checkbox(&mut self.draft.pulse_on_warning, "Animate warning state");
                 ui.end_row();
 
-                tip_label(
+                self.tip_field(
                     ui,
+                    "shadow",
                     "Text drop shadow",
                     "Adds a soft dark shadow behind the timer text for readability over bright scenes.",
                 );
                 ui.checkbox(&mut self.draft.use_text_shadow, "Enable shadow");
                 ui.end_row();
 
-                tip_label(
+                self.tip_field(
                     ui,
+                    "mini",
                     "Compact mini-mode",
                     "Shrinks the overlay down to a small corner badge (also toggleable via hotkey or menu).",
                 );
                 ui.checkbox(&mut self.draft.mini_mode, "Mini overlay");
                 ui.end_row();
 
-                tip_label(
+                self.tip_field(
                     ui,
+                    "hover",
                     "Hover-to-fade",
                     "Automatically fades the overlay when your mouse hovers over it so you can see behind it.",
                 );
@@ -1049,7 +1384,8 @@ impl SettingsState {
             });
 
         ui.add_space(8.0);
-        ui.label(egui::RichText::new("Colours").strong());
+        let colours_heading = ui.label(egui::RichText::new("Colours").strong());
+        self.pulse_around(ui, colours_heading.rect, "colours");
         colour_row(ui, "Normal color", &mut self.draft.normal_color);
         colour_row(ui, "Threshold color", &mut self.draft.gray_color);
         if self.draft.use_gradient {
@@ -1143,7 +1479,7 @@ impl SettingsState {
             .num_columns(2)
             .spacing([12.0, 8.0])
             .show(ui, |ui| {
-                ui.label("Rotation");
+                self.label_cell(ui, "rotation", "Rotation");
                 egui::ComboBox::from_id_salt("rotation")
                     .selected_text(rotation_label(self.draft.rotation))
                     .show_ui(ui, |ui| {
@@ -1157,43 +1493,56 @@ impl SettingsState {
                     });
                 ui.end_row();
 
-                ui.label("Lock position");
+                self.label_cell(ui, "lock", "Lock position");
                 ui.checkbox(&mut self.draft.window_locked, "Prevent dragging");
                 ui.end_row();
 
-                tip_label(
+                self.tip_field(
                     ui,
+                    "ghost",
+                    "Ghost mode",
+                    "Let clicks pass straight through the timer to whatever is behind it.",
+                );
+                ui.checkbox(&mut self.draft.ghost_mode, "Clicks pass through the timer");
+                ui.end_row();
+
+                self.tip_field(
+                    ui,
+                    "auto-start",
                     "Auto-start on launch",
                     "Begin counting immediately as soon as Green Timer opens.",
                 );
                 ui.checkbox(&mut self.draft.auto_start_on_launch, "Start counting on launch");
                 ui.end_row();
 
-                tip_label(
+                self.tip_field(
                     ui,
+                    "snapping",
                     "Edge snapping",
                     "Magnetically snap the timer to screen edges and corners when dragged nearby.",
                 );
                 ui.checkbox(&mut self.draft.edge_snapping, "Snap to screen edges");
                 ui.end_row();
 
-                tip_label(
+                self.tip_field(
                     ui,
+                    "start-hidden",
                     "Start hidden",
                     "Launch minimized to the system tray instead of showing the overlay immediately.",
                 );
                 ui.checkbox(&mut self.draft.start_minimized, "Start in the tray");
                 ui.end_row();
 
-                tip_label(
+                self.tip_field(
                     ui,
+                    "motion",
                     "Reduce motion",
                     "Disable smooth color fades and warning pulse animations.",
                 );
                 ui.checkbox(&mut self.draft.reduce_motion, "Disable animations");
                 ui.end_row();
 
-                ui.label("Sound cue");
+                self.label_cell(ui, "sound", "Sound cue");
                 ui.checkbox(&mut self.draft.sound_cue, "On zero / phase change");
                 ui.end_row();
 
@@ -1209,7 +1558,7 @@ impl SettingsState {
                 });
                 ui.end_row();
 
-                ui.label("Auto-pause target");
+                self.label_cell(ui, "auto-pause", "Auto-pause target");
                 ui.horizontal(|ui| {
                     let captured = self.draft.target_hwnd;
                     if ui
@@ -1229,7 +1578,7 @@ impl SettingsState {
                 });
                 ui.end_row();
 
-                ui.label("Snap position");
+                self.label_cell(ui, "snap", "Snap position");
                 ui.vertical(|ui| {
                     ui.horizontal(|ui| {
                         for (target, label) in [
@@ -1273,7 +1622,7 @@ impl SettingsState {
                 });
                 ui.end_row();
 
-                ui.label("Pre-releases");
+                self.label_cell(ui, "prereleases", "Pre-releases");
                 ui.checkbox(
                     &mut self.draft.include_prereleases,
                     "Offer work-in-progress builds",
@@ -1286,7 +1635,7 @@ impl SettingsState {
             });
 
         ui.add_space(10.0);
-        ui.collapsing("Right-Click Menu Items", |ui| {
+        let menu_items = ui.collapsing("Right-Click Menu Items", |ui| {
             ui.small("Choose which options appear when you right-click the timer.");
             ui.add_space(4.0);
             let menu = &mut self.draft.context_menu;
@@ -1311,9 +1660,10 @@ impl SettingsState {
                     ui.end_row();
                 });
         });
+        self.pulse_around(ui, menu_items.header_response.rect, "menu-items");
 
         ui.add_space(8.0);
-        ui.collapsing(
+        let profiles_section = ui.collapsing(
             format!("Saved Profiles ({})", self.draft.profiles.len()),
             |ui| {
                 ui.small("Save the current timer setup as a reusable profile or auto-switch by focused app.");
@@ -1425,11 +1775,13 @@ impl SettingsState {
                 }
             },
         );
+        self.pulse_around(ui, profiles_section.header_response.rect, "profiles");
 
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            tip_label(
+            self.tip_field(
                 ui,
+                "backup",
                 "Backup & Share",
                 "Export all settings to a JSON file or import a previously saved configuration.",
             );
@@ -1500,7 +1852,8 @@ impl SettingsState {
         ui.add_space(12.0);
         ui.separator();
         ui.add_space(6.0);
-        ui.label(egui::RichText::new("Note Window").strong());
+        let note_heading = ui.label(egui::RichText::new("Note Window").strong());
+        self.pulse_around(ui, note_heading.rect, "note");
         ui.small(
             "The note is drawn on the timer's own background and framed in the timer's \
              colour. These settings apply immediately.",
@@ -1510,10 +1863,12 @@ impl SettingsState {
         // A note colour left on "follow" tracks the timer's numbers, which is
         // what most people want; unticking it pins one explicit colour.
         let mut follows = self.draft.note_text_color.is_none();
-        if ui
-            .checkbox(&mut follows, "Text colour follows the timer's numbers")
-            .changed()
-        {
+        let follows_response = ui.checkbox(
+            &mut follows,
+            "Text colour follows the timer's numbers",
+        );
+        self.pulse_around(ui, follows_response.rect, "note-text");
+        if follows_response.changed() {
             self.draft.note_text_color = if follows {
                 None
             } else {
@@ -1536,7 +1891,7 @@ impl SettingsState {
         let same_as_timer = self.draft.note_bg_opacity.is_none();
         let mut opacity = (crate::note::note_opacity(&self.draft) * 100.0).round() as u8;
         ui.horizontal(|ui| {
-            ui.label("Paper opacity");
+            self.label_cell(ui, "note-opacity", "Paper opacity");
             if ui
                 .add(
                     egui::Slider::new(&mut opacity, 0..=100)
@@ -1567,7 +1922,8 @@ impl SettingsState {
         }
 
         ui.add_space(4.0);
-        ui.checkbox(&mut self.draft.note_border, "Show a border");
+        let border_response = ui.checkbox(&mut self.draft.note_border, "Show a border");
+        self.pulse_around(ui, border_response.rect, "note-border");
 
         ui.add_space(4.0);
         // Corners start on the timer's own, so the note echoes the overlay.
@@ -1584,7 +1940,7 @@ impl SettingsState {
         )
         .round() as u32;
         ui.horizontal(|ui| {
-            ui.label("Corner radius");
+            self.label_cell(ui, "note-corners", "Corner radius");
             if ui
                 .add(egui::Slider::new(&mut radius, 0..=120).suffix(" px"))
                 .on_hover_text("How round the note's corners are")
@@ -1607,7 +1963,7 @@ impl SettingsState {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             let min = crate::config::NOTE_MIN_SIDE;
-            ui.label("Size");
+            self.label_cell(ui, "note-size", "Size");
             ui.add(
                 egui::DragValue::new(&mut self.draft.note_width)
                     .range(min..=2_000)
@@ -1646,10 +2002,11 @@ impl SettingsState {
     }
 
     fn hotkeys_tab(&mut self, ui: &mut egui::Ui) {
-        ui.label(
+        let intro = ui.label(
             "Hotkeys are global. Click Record, then press the key you want to use.\n\
              Bindings are matched by physical key, so they work with any keyboard layout.",
         );
+        self.pulse_around(ui, intro.rect, "hotkeys");
         ui.add_space(8.0);
 
         egui::Grid::new("hotkeys")
@@ -1682,7 +2039,8 @@ impl SettingsState {
         ui.add_space(16.0);
         ui.separator();
         ui.add_space(8.0);
-        ui.label(egui::RichText::new("Custom hotkeys").strong());
+        let custom_hotkeys = ui.label(egui::RichText::new("Custom hotkeys").strong());
+        self.pulse_around(ui, custom_hotkeys.rect, "custom-hotkeys");
         ui.small(
             "Add a second binding for any action, so more than one key can do the same thing.",
         );
@@ -1773,7 +2131,8 @@ impl SettingsState {
 
     fn about_tab(&mut self, ui: &mut egui::Ui) -> Outcome {
         let mut outcome = Outcome::None;
-        ui.heading(APP_NAME);
+        let heading = ui.heading(APP_NAME);
+        self.pulse_around(ui, heading.rect, "about");
         ui.label(format!("Version {APP_VERSION}"));
         ui.add_space(8.0);
         ui.label(
@@ -2370,11 +2729,104 @@ fn trim(value: f64) -> String {
     }
 }
 
-/// Label that shows a concise explanation after hovering for a moment.
-/// Used only on options whose purpose is not immediately obvious from their name.
-fn tip_label(ui: &mut egui::Ui, text: &str, tip: &str) {
-    ui.label(text).on_hover_text(tip);
+/// How bright the search's "go to" flash is at `elapsed` seconds. `None` once
+/// it has finished.
+///
+/// Two quick pulses that fade out, so it reads as a nudge rather than a glow.
+fn pulse_blink(elapsed: f32) -> Option<f32> {
+    if !(0.0..=PULSE_SECONDS).contains(&elapsed) {
+        return None;
+    }
+    let remaining = 1.0 - elapsed / PULSE_SECONDS;
+    Some(((elapsed * 6.0).sin() * 0.5 + 0.5) * remaining)
 }
+
+/// Every searchable setting. Entries that are actions rather than values
+/// (`None`) only offer a jump to the tab that holds them.
+/// The search box in the tab bar.
+///
+/// The field is given a fixed id so its focus can never be lost to a sibling
+/// appearing or disappearing: egui normally derives a widget's id from its
+/// place in the layout, and the clear button only exists while there is text.
+/// That is what used to drop the caret after the first letter and again after
+/// the last one was deleted. Here the button sits beside a permanently-present
+/// field, and clearing never takes focus away from it.
+fn search_field(ui: &mut egui::Ui, query: &mut String) -> egui::Response {
+    if !query.is_empty() && ui.small_button("X").on_hover_text("Clear").clicked() {
+        query.clear();
+    }
+    ui.add(
+        egui::TextEdit::singleline(query)
+            .id(egui::Id::new("settings-search"))
+            .desired_width(150.0)
+            .hint_text("Search settings\u{2026}"),
+    )
+}
+
+const SEARCH_ENTRIES: &[(&str, &str, Tab, Option<Hit>, &str)] = &[
+    ("Mode (Count Up, Countdown, Clock, Pomodoro, Interval, Target Time)", "Timer", Tab::General, Some(Hit::Mode), "mode"),
+    ("Countdown start", "Timer", Tab::General, Some(Hit::TextCountdown), "countdown"),
+    ("Clock format", "Timer", Tab::General, Some(Hit::TextClockFormat), "clock"),
+    ("Quick Adjust (+1m, -1m, +10s, -10s)", "Timer", Tab::General, None, "quick-adjust"),
+    ("Decimal precision", "Timer", Tab::General, Some(Hit::Decimals), "decimals"),
+    ("Always show hours (HH:MM:SS)", "Timer", Tab::General, Some(Hit::AlwaysShowHours), "hours"),
+    ("Hide leading zeros (compact digits)", "Timer", Tab::General, Some(Hit::HideLeadingZeros), "zeros"),
+    ("Auto-reset on zero (loop countdown)", "Timer", Tab::General, Some(Hit::AutoReset), "auto-reset"),
+    ("Warning beeps (10s, 3-2-1)", "Timer", Tab::General, Some(Hit::WarningBeeps), "beeps"),
+    ("Gray threshold & threshold time", "Timer", Tab::General, Some(Hit::UseThreshold), "threshold"),
+    ("Pomodoro work length", "Timer", Tab::General, Some(Hit::PomoWork), "pomodoro"),
+    ("Pomodoro break length", "Timer", Tab::General, Some(Hit::PomoBreak), "pomodoro"),
+    ("Pomodoro long-break length", "Timer", Tab::General, Some(Hit::PomoLong), "pomodoro"),
+    ("Pomodoro sessions per long break", "Timer", Tab::General, Some(Hit::PomoCycles), "pomodoro"),
+    ("Interval work / HIIT", "Timer", Tab::General, Some(Hit::IntervalWork), "interval"),
+    ("Interval rest", "Timer", Tab::General, Some(Hit::IntervalRest), "interval"),
+    ("Interval total rounds", "Timer", Tab::General, Some(Hit::IntervalRounds), "interval"),
+    ("Target Time (countdown to clock)", "Timer", Tab::General, Some(Hit::TextTargetTime), "target-time"),
+    ("Lap History & CSV Export", "Timer", Tab::General, None, "laps"),
+    ("Theme & Custom Theme Builder", "Appearance", Tab::Appearance, Some(Hit::Theme), "theme"),
+    ("Custom label above timer", "Appearance", Tab::Appearance, Some(Hit::TextLabel), "label"),
+    ("Display style (Text, Arc, Bar, Fluid, Sprite)", "Appearance", Tab::Appearance, Some(Hit::DisplayStyle), "style"),
+    ("Show timer text", "Appearance", Tab::Appearance, Some(Hit::ShowText), "show-text"),
+    ("Show background & background shape", "Appearance", Tab::Appearance, Some(Hit::ShowBackground), "background"),
+    ("Background shape (rectangular, rounded, capsule)", "Appearance", Tab::Appearance, Some(Hit::WindowShape), "shape"),
+    ("Corner radius", "Appearance", Tab::Appearance, Some(Hit::CornerRadius), "shape"),
+    ("Border style & border thickness", "Appearance", Tab::Appearance, Some(Hit::BorderStyle), "border"),
+    ("Native blur / acrylic", "Appearance", Tab::Appearance, Some(Hit::WindowBlur), "blur"),
+    ("Edge distance (padding)", "Appearance", Tab::Appearance, Some(Hit::Padding), "padding"),
+    ("Arc thickness", "Appearance", Tab::Appearance, Some(Hit::ArcThickness), "arc"),
+    ("Window opacity", "Appearance", Tab::Appearance, Some(Hit::Opacity), "opacity"),
+    ("Background opacity", "Appearance", Tab::Appearance, Some(Hit::BackgroundOpacity), "bg-opacity"),
+    ("Font family & font size", "Appearance", Tab::Appearance, Some(Hit::FontSize), "font"),
+    ("Text outline & text drop shadow", "Appearance", Tab::Appearance, Some(Hit::TextOutline), "outline"),
+    ("Gradient fill & gradient end color", "Appearance", Tab::Appearance, Some(Hit::UseGradient), "gradient"),
+    ("Pulse on warning", "Appearance", Tab::Appearance, Some(Hit::PulseOnWarning), "pulse"),
+    ("Compact mini-mode", "Appearance", Tab::Appearance, Some(Hit::MiniMode), "mini"),
+    ("Hover-to-fade & fade opacity", "Appearance", Tab::Appearance, Some(Hit::HoverToFade), "hover"),
+    ("Normal & threshold colours", "Appearance", Tab::Appearance, Some(Hit::NormalColor), "colours"),
+    ("Rotation (0 / 90 / 270)", "Behavior", Tab::Behavior, Some(Hit::Rotation), "rotation"),
+    ("Lock position (prevent dragging)", "Behavior", Tab::Behavior, Some(Hit::WindowLocked), "lock"),
+    ("Auto-start on launch", "Behavior", Tab::Behavior, Some(Hit::AutoStart), "auto-start"),
+    ("Edge snapping (magnetic screen edges)", "Behavior", Tab::Behavior, Some(Hit::EdgeSnapping), "snapping"),
+    ("Start hidden (system tray)", "Behavior", Tab::Behavior, Some(Hit::StartMinimized), "start-hidden"),
+    ("Reduce motion (disable animations)", "Behavior", Tab::Behavior, Some(Hit::ReduceMotion), "motion"),
+    ("Ghost mode (click-through)", "Behavior", Tab::Behavior, Some(Hit::GhostMode), "ghost"),
+    ("Sound cue & custom WAV", "Behavior", Tab::Behavior, Some(Hit::SoundCue), "sound"),
+    ("Auto-pause target app", "Behavior", Tab::Behavior, None, "auto-pause"),
+    ("Snap position (6 presets)", "Behavior", Tab::Behavior, None, "snap"),
+    ("Right-Click Menu Items customizer", "Behavior", Tab::Behavior, None, "menu-items"),
+    ("Saved Profiles & Per-App Auto-Switch", "Behavior", Tab::Behavior, None, "profiles"),
+    ("Import / Export Settings (JSON)", "Behavior", Tab::Behavior, None, "backup"),
+    ("Note (single note, opens on left-click)", "Notes", Tab::Notes, None, "note"),
+    ("Note text colour", "Notes", Tab::Notes, Some(Hit::NoteTextColour), "note-text"),
+    ("Note paper opacity", "Notes", Tab::Notes, Some(Hit::NoteOpacity), "note-opacity"),
+    ("Note border", "Notes", Tab::Notes, Some(Hit::NoteBorder), "note-border"),
+    ("Note corner radius", "Notes", Tab::Notes, Some(Hit::NoteCorners), "note-corners"),
+    ("Note size", "Notes", Tab::Notes, Some(Hit::NoteWidth), "note-size"),
+    ("Global Hotkeys (Start/Pause, Reset, Lap, Ghost, Show/Hide, Mini-Mode)", "Hotkeys", Tab::Hotkeys, None, "hotkeys"),
+    ("Custom hotkeys (extra bindings for any action)", "Hotkeys", Tab::Hotkeys, None, "custom-hotkeys"),
+    ("Updates & About", "About", Tab::About, None, "about"),
+    ("Update to pre-releases (work in progress builds)", "Behavior", Tab::Behavior, Some(Hit::Prereleases), "prereleases"),
+];
 
 fn mode_label(mode: Mode) -> &'static str {
     match mode {
@@ -2540,4 +2992,185 @@ fn save_file(title: &str, filter: &str, default_name: &str) -> Option<std::path:
 #[cfg(not(windows))]
 fn save_file(_title: &str, _filter: &str, _default_name: &str) -> Option<std::path::PathBuf> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn every_search_hit_is_named_once_and_points_somewhere() {
+        let mut seen = HashSet::new();
+        for (name, _, _, hit, anchor) in SEARCH_ENTRIES {
+            assert!(seen.insert(*name), "duplicate search entry {name:?}");
+            assert!(!anchor.is_empty(), "missing anchor for {name:?}");
+            // Shared anchors are deliberate: the Pomodoro fields all live in one
+            // block, so one flash lights the whole group.
+            let _ = hit;
+        }
+    }
+
+    #[test]
+    fn every_search_anchor_has_something_to_flash() {
+        // Every anchor the search can jump to must also be wired to a real
+        // label or control, otherwise the arrow lands on the right tab and
+        // nothing is highlighted, which looks like the jump did nothing.
+        const SOURCE: &str = include_str!("settings.rs");
+        let mut missing = Vec::new();
+        for (name, _, _, _, anchor) in SEARCH_ENTRIES {
+            let quoted = format!("\"{anchor}\"");
+            // One hit in the entry table itself, at least one at the control.
+            if SOURCE.matches(&quoted).count() < 2 {
+                missing.push(*name);
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "these settings jump but never flash: {missing:?}"
+        );
+    }
+
+    #[test]
+    fn every_search_hit_names_a_tab_it_can_actually_show() {
+        for (name, tab_name, tab, _, anchor) in SEARCH_ENTRIES {
+            let expected = match tab {
+                Tab::General => "Timer",
+                Tab::Appearance => "Appearance",
+                Tab::Behavior => "Behavior",
+                Tab::Notes => "Notes",
+                Tab::Hotkeys => "Hotkeys",
+                Tab::About => "About",
+            };
+            assert_eq!(tab_name, &expected, "wrong tab label for {name:?}");
+            assert!(!anchor.is_empty(), "missing anchor for {name:?}");
+        }
+    }
+
+    #[test]
+    fn searching_matches_a_setting_by_name_and_by_tab() {
+        let hits_for = |query: &str| -> Vec<&'static str> {
+            let q = query.to_lowercase();
+            SEARCH_ENTRIES
+                .iter()
+                .filter(|(name, tab, ..)| {
+                    name.to_lowercase().contains(&q) || tab.to_lowercase().contains(&q)
+                })
+                .map(|(name, ..)| *name)
+                .collect()
+        };
+
+        assert!(hits_for("opacity").contains(&"Window opacity"));
+        assert!(hits_for("opacity").contains(&"Background opacity"));
+        assert!(hits_for("note border").contains(&"Note border"));
+        // A tab name searches everything in that tab.
+        let notes = hits_for("notes");
+        assert!(notes.len() > 5, "{notes:?}");
+        assert!(hits_for("zzz-no-such-setting").is_empty());
+    }
+
+    #[test]
+    fn the_search_box_keeps_focus_while_typing_and_clearing() {
+        use egui::{Event, Key, Modifiers, RawInput, Rect, Vec2};
+
+        fn frame(ctx: &mut egui::Context, events: Vec<Event>, query: &mut String) {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(600.0, 200.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            ctx.begin_pass(input);
+            egui::CentralPanel::default().show(ctx, |ui| {
+                search_field(ui, query);
+            });
+            let _ = ctx.end_pass();
+        }
+
+        fn type_text(ctx: &mut egui::Context, query: &mut String, text: &str) {
+            for ch in text.chars() {
+                frame(ctx, vec![Event::Text(ch.to_string())], query);
+            }
+        }
+
+        fn press(ctx: &mut egui::Context, query: &mut String, key: Key) {
+            frame(
+                ctx,
+                vec![Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                }],
+                query,
+            );
+        }
+
+        let mut ctx = egui::Context::default();
+        let mut query = String::new();
+
+        // Click into the field, the way a person does.
+        frame(&mut ctx, vec![], &mut query);
+        let field = ctx.read_response(egui::Id::new("settings-search")).expect("field exists");
+        let centre = field.rect.center();
+        frame(
+            &mut ctx,
+            vec![
+                Event::PointerMoved(centre),
+                Event::PointerButton {
+                    pos: centre,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Modifiers::NONE,
+                },
+                Event::PointerButton {
+                    pos: centre,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Modifiers::NONE,
+                },
+            ],
+            &mut query,
+        );
+        assert!(ctx.memory(|m| m.has_focus(egui::Id::new("settings-search"))));
+
+        // Every letter lands, including the first and any later ones.
+        type_text(&mut ctx, &mut query, "opac");
+        assert_eq!(query, "opac");
+        assert!(
+            ctx.memory(|m| m.has_focus(egui::Id::new("settings-search"))),
+            "focus left the field while typing"
+        );
+
+        // Deleting every letter keeps the caret in the field, so it can be
+        // retyped without clicking again.
+        for _ in 0..4 {
+            press(&mut ctx, &mut query, Key::Backspace);
+        }
+        assert_eq!(query, "");
+        assert!(
+            ctx.memory(|m| m.has_focus(egui::Id::new("settings-search"))),
+            "focus left the field when the text was emptied"
+        );
+
+        type_text(&mut ctx, &mut query, "note");
+        assert_eq!(query, "note");
+    }
+
+    #[test]
+    fn the_jump_flash_pulses_then_stops() {
+        // Bright, dark, bright: it blinks rather than glowing steadily.
+        let first = pulse_blink(0.0).expect("starts visible");
+        let peak = pulse_blink(0.26).expect("still running");
+        let trough = pulse_blink(0.6).expect("still running");
+        assert!(peak > first, "the flash brightens: {peak} vs {first}");
+        assert!(trough < 0.3, "{trough}");
+        // It is over by the end, so it never becomes a permanent outline.
+        assert_eq!(pulse_blink(PULSE_SECONDS), Some(0.0));
+        assert_eq!(pulse_blink(PULSE_SECONDS + 0.01), None);
+        assert_eq!(pulse_blink(-1.0), None);
+    }
 }
