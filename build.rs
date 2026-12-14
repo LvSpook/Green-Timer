@@ -59,7 +59,7 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "Luke V"
+            VALUE "CompanyName", "LvSpook"
             VALUE "FileDescription", "Green Timer"
             VALUE "FileVersion", "{version}"
             VALUE "InternalName", "GreenTimer"

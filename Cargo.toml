@@ -5,7 +5,7 @@ edition = "2021"
 rust-version = "1.80"
 description = "A lightweight, always-on-top timer overlay for Windows"
 license = "MIT"
-authors = ["Luke V"]
+authors = ["LvSpook"]
 build = "build.rs"
 
 [build-dependencies]

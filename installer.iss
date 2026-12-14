@@ -9,7 +9,7 @@
 
 #define AppName "Green Timer"
 #define AppVersion "1.3.3"
-#define AppPublisher "Luke V"
+#define AppPublisher "LvSpook"
 #define AppExeName "GreenTimer.exe"
 
 [Setup]
